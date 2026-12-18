@@ -101,8 +101,8 @@ trailing commas are allowed.
 {
   "Step": 5,                       // balance change per detent (1-50), used when DetentsToFull is null
   "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
-  "GameColor": "#FF8C42",          // ChatMix Game color (HUD and tray icon)
-  "ChatColor": "#6370FF",          // ChatMix Chat color
+  "GameColor": "#00A5A8",          // ChatMix Game color (HUD and tray icon)
+  "ChatColor": "#7B2FBE",          // ChatMix Chat color
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],

@@ -108,8 +108,8 @@ public sealed class AppConfig
     public string GameColor { get; set; } = DefaultGameColor;
     public string ChatColor { get; set; } = DefaultChatColor;
 
-    public const string DefaultGameColor = "#FF8C42";
-    public const string DefaultChatColor = "#6370FF";
+    public const string DefaultGameColor = "#00A5A8";
+    public const string DefaultChatColor = "#7B2FBE";
 
     /// <summary>Balance change per detent, possibly fractional (e.g. 100 / 30 detents = 3.33).</summary>
     [JsonIgnore]
