@@ -173,6 +173,8 @@ public sealed class AppConfig
     {
         // The D100H's Redo button (Ctrl+Y): hold it and turn the dial to pick a mode.
         new ButtonBinding { Key = "Ctrl+Y", Action = ButtonAction.ModePicker, DialOnly = true },
+        // The D100H's Undo button (Ctrl+Z, lower right): ChatMix balance back to center.
+        new ButtonBinding { Key = "Ctrl+Z", Action = ButtonAction.ResetBalance, DialOnly = true },
     };
 
     /// <summary>Two-button combos (Dial Buttons → Assign: Reset to Center (2 buttons)…).</summary>
