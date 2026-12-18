@@ -31,6 +31,9 @@ internal enum PickerSignal
 /// <summary>A button binding resolved to a virtual-key code and modifier mask.</summary>
 internal readonly record struct ResolvedBinding(int Vk, uint Modifiers, ButtonAction Action, bool DialOnly, string Spec);
 
+/// <summary>Two buttons pressed together, each resolved to a virtual-key code and modifier mask.</summary>
+internal readonly record struct ResolvedChord(int VkA, uint ModsA, int VkB, uint ModsB, ButtonAction Action, bool DialOnly);
+
 /// <summary>
 /// Global WH_KEYBOARD_LL hook. It swallows the media volume keys and turns them into ChatMix or
 /// master-volume actions depending on the current mode, and it swallows the keys bound to the dial's
@@ -80,6 +83,16 @@ internal sealed class KeyboardHook : IDisposable
     public bool LogKeys { get; set; }
 
     public IReadOnlyList<ResolvedBinding> Bindings { get; set; } = Array.Empty<ResolvedBinding>();
+
+    public IReadOnlyList<ResolvedChord> Chords { get; set; } = Array.Empty<ResolvedChord>();
+
+    /// <summary>Both buttons of a chord must go down within this many ms of each other.</summary>
+    public uint ChordWindowMs { get; set; } = 400;
+
+    // The first half of a chord that is waiting for its other half: which chord, which side, and when.
+    private int _chordIndex = -1;
+    private bool _chordSideA;
+    private uint _chordTime;
 
     public event Action<DialAction>? ActionRequested;
 
@@ -135,6 +148,7 @@ internal sealed class KeyboardHook : IDisposable
         _hook = IntPtr.Zero;
         _swallowedDown.Clear();
         _holdVk = -1;
+        _chordIndex = -1;
         ClosePicker();
     }
 
@@ -212,6 +226,31 @@ internal sealed class KeyboardHook : IDisposable
             {
                 int signal = vk == VK_VOLUME_UP ? 1 : vk == VK_VOLUME_DOWN ? -1 : 0;
                 _ui.Post(_ => MeasureInput?.Invoke(signal), null);
+            }
+            return (IntPtr)1;
+        }
+
+        // Two-button combos: swallow both buttons; fire when the second one follows the first quickly enough.
+        if (candidateButton && keyDown && Chords.Count > 0 && TryMatchChord(vk, injected, out int chordIndex, out bool sideA))
+        {
+            if (Bypassed) return CallNextHookEx(_hook, nCode, wParam, lParam);
+
+            if (_swallowedDown.Add(vk)) // not an auto-repeat
+            {
+                bool completes = _chordIndex == chordIndex && _chordSideA != sideA
+                                 && unchecked(data.time - _chordTime) <= ChordWindowMs;
+                if (completes)
+                {
+                    _chordIndex = -1;
+                    var action = Chords[chordIndex].Action;
+                    _ui.Post(_ => ButtonPressed?.Invoke(action), null);
+                }
+                else
+                {
+                    _chordIndex = chordIndex;
+                    _chordSideA = sideA;
+                    _chordTime = data.time;
+                }
             }
             return (IntPtr)1;
         }
@@ -302,6 +341,24 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         return CallNextHookEx(_hook, nCode, wParam, lParam);
+    }
+
+    private bool TryMatchChord(int vk, bool injected, out int index, out bool sideA)
+    {
+        uint? held = null;
+        for (int i = 0; i < Chords.Count; i++)
+        {
+            var c = Chords[i];
+            if (c.DialOnly && !injected) continue;
+            bool isA = c.VkA == vk, isB = c.VkB == vk;
+            if (!isA && !isB) continue;
+            held ??= KeySpec.HeldModifiers();
+            if (isA && c.ModsA == held) { index = i; sideA = true; return true; }
+            if (isB && c.ModsB == held) { index = i; sideA = false; return true; }
+        }
+        index = -1;
+        sideA = false;
+        return false;
     }
 
     private bool TryMatchBinding(int vk, bool injected, out ResolvedBinding match)

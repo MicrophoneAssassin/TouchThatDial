@@ -343,7 +343,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         foreach (ToolStripItem old in _buttonsItem.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
         _buttonsItem.DropDownItems.Clear();
 
-        if (_config.ButtonBindings.Count == 0)
+        if (_config.ButtonBindings.Count == 0 && _config.ChordBindings.Count == 0)
         {
             _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("(no buttons assigned)") { Enabled = false });
         }
@@ -353,6 +353,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             {
                 string source = binding.DialOnly ? " (dial only)" : "";
                 _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{binding.Key}{source}  →  {ButtonBinding.Describe(binding.Action)}") { Enabled = false });
+            }
+            foreach (var chord in _config.ChordBindings)
+            {
+                string source = chord.DialOnly ? " (dial only)" : "";
+                _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{chord.KeyA} + {chord.KeyB}{source}  →  {ButtonBinding.Describe(chord.Action)}") { Enabled = false });
             }
         }
 
@@ -364,23 +369,35 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"Assign: {ButtonBinding.Describe(action)}…", null,
                 (_, _) => BeginLearn(captured)));
         }
+        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Assign: Reset to Center (2 buttons)…", null,
+            (_, _) => BeginLearn(ButtonAction.ResetBalance, chord: true)));
         _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
         _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings())
         {
-            Enabled = _config.ButtonBindings.Count > 0,
+            Enabled = _config.ButtonBindings.Count > 0 || _config.ChordBindings.Count > 0,
         });
     }
 
     private ButtonAction _learnAction;
+    private bool _learnChord;
+    private string? _chordFirst;
+    private bool _chordFirstDialOnly;
 
-    private void BeginLearn(ButtonAction action)
+    private void BeginLearn(ButtonAction action, bool chord = false)
     {
         _learnAction = action;
+        _learnChord = chord;
+        _chordFirst = null;
+        StartLearnPrompt(chord ? "PRESS THE FIRST BUTTON" : "PRESS A BUTTON ON THE DIAL",
+            $"Assigning: {ButtonBinding.Describe(action)}{(chord ? " (2 buttons)" : "")}  ·  Esc to cancel");
+    }
+
+    private void StartLearnPrompt(string title, string detail)
+    {
         _hook.BeginLearn((spec, injected) => FinishLearn(spec, timedOut: false, dialOnly: injected));
         _learnTimeout.Stop();
         _learnTimeout.Start();
-        _hud.ShowMessage("PRESS A BUTTON ON THE DIAL",
-            $"Assigning: {ButtonBinding.Describe(action)}  ·  Esc to cancel", Color.White, holdMs: 10_000);
+        _hud.ShowMessage(title, detail, Color.White, holdMs: 10_000);
     }
 
     private void FinishLearn(string? spec, bool timedOut, bool dialOnly = false)
@@ -390,6 +407,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         if (spec is null)
         {
+            _chordFirst = null;
             _hud.ShowMessage(timedOut ? "NO BUTTON DETECTED" : "CANCELLED",
                 timedOut ? "That button may not send a key Windows can see" : "No button was assigned",
                 Color.FromArgb(255, 240, 90, 90));
@@ -399,6 +417,34 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!dialOnly && string.Equals(spec, _config.BypassHotkey, StringComparison.OrdinalIgnoreCase))
         {
             _hud.ShowMessage("ALREADY IN USE", $"{spec} is the Pause / Bypass hotkey", Color.FromArgb(255, 240, 90, 90));
+            return;
+        }
+
+        if (_learnChord)
+        {
+            if (_chordFirst is null)
+            {
+                _chordFirst = spec;
+                _chordFirstDialOnly = dialOnly;
+                StartLearnPrompt("NOW PRESS THE SECOND BUTTON", $"First: {spec}  ·  Esc to cancel");
+                return;
+            }
+            if (string.Equals(spec, _chordFirst, StringComparison.OrdinalIgnoreCase))
+            {
+                _chordFirst = null;
+                _hud.ShowMessage("PICK TWO DIFFERENT BUTTONS", "Both presses were the same button", Color.FromArgb(255, 240, 90, 90));
+                return;
+            }
+
+            string keyA = _chordFirst;
+            bool chordDialOnly = _chordFirstDialOnly && dialOnly;
+            _chordFirst = null;
+            UpdateConfigOnDisk(config =>
+            {
+                config.ChordBindings.RemoveAll(c => c.Action == _learnAction);
+                config.ChordBindings.Add(new ChordBinding { KeyA = keyA, KeyB = spec, Action = _learnAction, DialOnly = chordDialOnly });
+            });
+            _hud.ShowMessage("2-BUTTON COMBO ASSIGNED", $"{keyA} + {spec}  →  {ButtonBinding.Describe(_learnAction)}", MasterAccent);
             return;
         }
 
@@ -413,7 +459,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ClearBindings()
     {
-        UpdateConfigOnDisk(config => config.ButtonBindings.Clear());
+        UpdateConfigOnDisk(config =>
+        {
+            config.ButtonBindings.Clear();
+            config.ChordBindings.Clear();
+        });
         if (_hook.Mode != DialMode.ChatMix) SetMode(DialMode.ChatMix, announce: true);
     }
 
@@ -590,6 +640,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 invalid.Add(b.Key);
         }
         _hook.Bindings = resolved;
+
+        var chords = new List<ResolvedChord>();
+        foreach (var c in _config.ChordBindings)
+        {
+            bool oneShot = c.Action is ButtonAction.CycleMode or ButtonAction.ToggleMode or ButtonAction.ChatMixMode
+                or ButtonAction.MasterMode or ButtonAction.TogglePause or ButtonAction.ResetBalance;
+            if (oneShot
+                && KeySpec.TryParse(c.KeyA, out uint modsA, out Keys keyA) && !KeySpec.IsVolumeKey((int)keyA) && !KeySpec.IsModifierKey((int)keyA)
+                && KeySpec.TryParse(c.KeyB, out uint modsB, out Keys keyB) && !KeySpec.IsVolumeKey((int)keyB) && !KeySpec.IsModifierKey((int)keyB))
+                chords.Add(new ResolvedChord((int)keyA, modsA, (int)keyB, modsB, c.Action, c.DialOnly));
+            else
+                invalid.Add($"{c.KeyA} + {c.KeyB}");
+        }
+        _hook.Chords = chords;
+        _hook.ChordWindowMs = (uint)_config.ChordWindowMs;
         if (invalid.Count > 0 && showHotkeyErrors)
             Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
 

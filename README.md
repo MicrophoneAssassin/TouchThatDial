@@ -53,6 +53,7 @@ Available actions:
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the wheel) to apply. It also applies itself after 5 idle seconds. **Ctrl+Y** (the D100H's Redo button) is assigned to this by default on a fresh config |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%                        |
+| Reset to Center (2 buttons)     | **Dial Buttons → Assign: Reset to Center (2 buttons)…**, then press the two buttons in turn. Pressing both within `ChordWindowMs` (400 ms) resets the balance. Both buttons are swallowed while the combo exists, so use two buttons you don't need on their own |
 
 The app swallows assigned keys so they don't also reach the game. Windows marks the D100H's keys as
 *injected*, so buttons you assign this way are saved as **dial only** (`"DialOnly": true`). They
@@ -111,6 +112,9 @@ trailing commas are allowed.
   "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
     { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ModePicker | TogglePause | ResetBalance
   ],
+  "ChordBindings": [              // two-button combos, e.g. { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }
+  ],
+  "ChordWindowMs": 400,            // both buttons must go down within this many ms (50-2000)
   "CycleModes": null,              // modes CycleMode steps through, e.g. ["ChatMix", "Master"]; null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute)

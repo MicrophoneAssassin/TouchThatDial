@@ -92,6 +92,20 @@ public sealed class ButtonBinding
     };
 }
 
+/// <summary>
+/// Two dial buttons pressed together (within ChordWindowMs of each other), e.g.
+/// { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }.
+/// Both keys are swallowed while the chord is configured. Only one-shot actions work here
+/// (CycleMode, ChatMixMode, MasterMode, TogglePause, ResetBalance).
+/// </summary>
+public sealed class ChordBinding
+{
+    public string KeyA { get; set; } = "";
+    public string KeyB { get; set; } = "";
+    public ButtonAction Action { get; set; } = ButtonAction.ResetBalance;
+    public bool DialOnly { get; set; }
+}
+
 /// <summary>User-editable settings, stored in %APPDATA%\TouchThatDial\config.json.</summary>
 public sealed class AppConfig
 {
@@ -110,6 +124,12 @@ public sealed class AppConfig
 
     public const string DefaultGameColor = "#00A5A8";
     public const string DefaultChatColor = "#7B2FBE";
+
+    /// <summary>
+    /// Look of the HUD and tray icon: Dark, Light, High Contrast or Minimal. Unknown = Dark.
+    /// While GameColor / ChatColor are still the defaults above, the theme picks its own matching pair.
+    /// </summary>
+    public string Theme { get; set; } = HudTheme.Dark.Name;
 
     /// <summary>Balance change per detent, possibly fractional (e.g. 100 / 30 detents = 3.33).</summary>
     [JsonIgnore]
@@ -142,6 +162,12 @@ public sealed class AppConfig
         // The D100H's Redo button (Ctrl+Y): hold it and turn the dial to pick a mode.
         new ButtonBinding { Key = "Ctrl+Y", Action = ButtonAction.ModePicker, DialOnly = true },
     };
+
+    /// <summary>Two-button combos (Dial Buttons → Assign: Reset to Center (2 buttons)…).</summary>
+    public List<ChordBinding> ChordBindings { get; set; } = new();
+
+    /// <summary>Both buttons of a chord must go down within this many milliseconds (50-2000).</summary>
+    public int ChordWindowMs { get; set; } = 400;
 
     /// <summary>
     /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added
@@ -183,6 +209,7 @@ public sealed class AppConfig
         if (DetentsToFull is int detents) DetentsToFull = Math.Clamp(detents, 1, 200);
         GameColor = ColorText.Format(ColorText.Parse(GameColor, DefaultGameColor));
         ChatColor = ColorText.Format(ColorText.Parse(ChatColor, DefaultChatColor));
+        Theme = HudTheme.Find(Theme).Name;
         MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
         HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
         HudFadeMs = Math.Clamp(HudFadeMs, 0, 2_000);
@@ -199,6 +226,10 @@ public sealed class AppConfig
         {
             if (b.Action == ButtonAction.ToggleMode) b.Action = ButtonAction.CycleMode;
         }
+        ChordWindowMs = Math.Clamp(ChordWindowMs, 50, 2_000);
+        ChordBindings = (ChordBindings ?? new())
+            .Where(c => c is not null && !string.IsNullOrWhiteSpace(c.KeyA) && !string.IsNullOrWhiteSpace(c.KeyB))
+            .ToList();
         CycleModes = CycleModes?.Where(Enum.IsDefined).Distinct().ToList();
         if (CycleModes is { Count: 0 }) CycleModes = null;
     }
