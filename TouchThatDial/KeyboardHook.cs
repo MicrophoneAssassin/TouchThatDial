@@ -53,6 +53,8 @@ internal sealed class KeyboardHook : IDisposable
 
     public bool ShiftForMaster { get; set; }
 
+    public WheelPressAction WheelPress { get; set; } = WheelPressAction.CycleMode;
+
     /// <summary>Diagnostics: write every key press the hook sees to log.txt.</summary>
     public bool LogKeys { get; set; }
 
@@ -167,6 +169,13 @@ internal sealed class KeyboardHook : IDisposable
         // The dial itself
         if (!Bypassed && KeySpec.IsVolumeKey(vk))
         {
+            // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume.
+            if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
+            {
+                if (keyDown) _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                return (IntPtr)1;
+            }
+
             bool master = EffectiveMode == DialMode.Master
                           || (ShiftForMaster && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0);
 

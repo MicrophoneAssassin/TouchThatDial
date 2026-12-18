@@ -21,13 +21,16 @@ the `-standalone` exe needs nothing.
 |-------------------------------|--------------------------------------------------------------|
 | Turn left (Volume Down)       | Balance toward **Game** (Chat gets quieter)                  |
 | Turn right (Volume Up)        | Balance toward **Chat** (Game gets quieter)                  |
-| Click (Mute)                  | Reset to center: Game 100% / Chat 100%                       |
+| Press the wheel (Mute)        | Cycle dial modes (ChatMix → Master Volume → …); see `WheelPress` |
 | Dial buttons (once assigned)  | Switch between **ChatMix** and **Master Volume** mode, hold for master, or pause |
 | **Ctrl + Alt + M**            | Pause / resume the hook (the keys control Windows again)    |
 | Left-click tray icon          | Show the HUD with the current balance                        |
 
-In **Master Volume** mode the dial controls Windows volume and the click mutes, as if the app weren't
-running. You can also switch modes from **Dial Mode** in the tray menu. The tray knob turns green in
+In **Master Volume** mode turning the dial controls Windows volume, as if the app weren't running.
+Pressing the wheel always cycles to the next mode, so it can always get you back to ChatMix. To reset
+the balance to center, use **Reset to Center** in the tray menu or assign the **Reset to Center**
+action to a dial button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the wheel
+resets to center in ChatMix and mutes in Master Volume. You can also switch modes from **Dial Mode** in the tray menu. The tray knob turns green in
 Master Volume mode.
 
 ## Assigning the dial's buttons
@@ -48,6 +51,7 @@ Available actions:
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
+| Reset to Center                 | ChatMix balance back to 100% / 100%                        |
 
 The app swallows assigned keys so they don't also reach the game. Windows marks the D100H's keys as
 *injected*, so buttons you assign this way are saved as **dial only** (`"DialOnly": true`). They
@@ -96,10 +100,11 @@ trailing commas are allowed.
   "GameProcess": null,             // null = "All Other Apps (Auto)", or e.g. "cs2"
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
   "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
-    { "Key": "F13", "Action": "CycleMode" }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | TogglePause
+    { "Key": "F13", "Action": "CycleMode" }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | TogglePause | ResetBalance
   ],
   "CycleModes": null,              // modes CycleMode steps through, e.g. ["ChatMix", "Master"]; null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
+  "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute)
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume
   "MasterVolumeStep": 2,           // used when MasterVolumeMethod = Direct
   "ShowHud": true,
@@ -118,7 +123,7 @@ edits to `config.json`. Errors are logged to `log.txt` in the same folder.
 ### Master volume method
 
 - **PassThrough** (default): in Master Volume mode the keys go to Windows unchanged, so the normal
-  volume flyout appears and the click mutes.
+  volume flyout appears.
 - **Direct**: the app changes the default device's master volume and shows it in its own HUD.
 
 Shift + turn no longer controls master volume by default. Set `ShiftForMasterVolume` to `true` to

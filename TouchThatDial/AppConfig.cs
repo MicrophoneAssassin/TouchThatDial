@@ -46,8 +46,19 @@ public enum ButtonAction
     HoldForMaster,
     /// <summary>Pause / resume the hook (works while paused too).</summary>
     TogglePause,
+    /// <summary>Reset the ChatMix balance to center (100% / 100%).</summary>
+    ResetBalance,
     /// <summary>Old name for CycleMode, still accepted in config.json and converted on load.</summary>
     ToggleMode,
+}
+
+/// <summary>What pressing the wheel (the Volume Mute key) does.</summary>
+public enum WheelPressAction
+{
+    /// <summary>Step to the next dial mode, in every mode (so it always gets you out of Master Volume).</summary>
+    CycleMode,
+    /// <summary>ChatMix: reset the balance to center. Master Volume: mute, handled by Windows.</summary>
+    ResetBalance,
 }
 
 /// <summary>A key sent by one of the dial's buttons, e.g. { "Key": "F13", "Action": "CycleMode" }.</summary>
@@ -70,6 +81,7 @@ public sealed class ButtonBinding
         ButtonAction.MasterMode => "Master Volume mode",
         ButtonAction.HoldForMaster => "Hold for Master Volume",
         ButtonAction.TogglePause => "Pause / Bypass Hook",
+        ButtonAction.ResetBalance => "Reset to Center",
         _ => action.ToString(),
     };
 }
@@ -112,6 +124,9 @@ public sealed class AppConfig
 
     /// <summary>Also treat Shift + turn as Master Volume (off by default; the dial buttons replace it).</summary>
     public bool ShiftForMasterVolume { get; set; }
+
+    /// <summary>What pressing the wheel does: CycleMode (default) or ResetBalance.</summary>
+    public WheelPressAction WheelPress { get; set; } = WheelPressAction.CycleMode;
 
     /// <summary>PassThrough (Windows does it, with its flyout) or Direct (this app does it, with its HUD).</summary>
     public MasterVolumeMethod MasterVolumeMethod { get; set; } = MasterVolumeMethod.PassThrough;

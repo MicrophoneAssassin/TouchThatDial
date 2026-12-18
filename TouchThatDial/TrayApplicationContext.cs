@@ -197,6 +197,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case ButtonAction.TogglePause:
                 ToggleBypass();
                 break;
+            case ButtonAction.ResetBalance:
+                if (!_bypassed) SetBalance(0);
+                break;
         }
     }
 
@@ -471,6 +474,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         _hook.MasterMethod = _config.MasterVolumeMethod;
         _hook.ShiftForMaster = _config.ShiftForMasterVolume;
+        _hook.WheelPress = _config.WheelPress;
 
         var resolved = new List<ResolvedBinding>();
         var invalid = new List<string>();
