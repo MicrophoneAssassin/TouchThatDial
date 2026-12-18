@@ -199,6 +199,17 @@ public sealed class AppConfig
         new ButtonBinding { Key = "Ctrl+V", Action = ButtonAction.ResetBalance, DialOnly = true },
     };
 
+    /// <summary>Key that switches modes for keyboard volume keys (first-run "Volume keys on a keyboard").</summary>
+    public const string KeyboardModeSwitchKey = "Scroll";
+
+    /// <summary>Keyboard volume keys: Mute stays with Windows, Scroll Lock cycles the dial mode.</summary>
+    public void ApplyKeyboardPreset()
+    {
+        WheelPress = WheelPressAction.PassThrough;
+        if (!ButtonBindings.Any(b => b.Action == ButtonAction.CycleMode))
+            ButtonBindings.Add(new ButtonBinding { Key = KeyboardModeSwitchKey, Action = ButtonAction.CycleMode, DialOnly = false });
+    }
+
     /// <summary>DialShortcutMaxGapMs in the Ulanzi D100H preset.</summary>
     public const int D100HShortcutGapMs = 35;
 

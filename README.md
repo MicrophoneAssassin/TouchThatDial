@@ -20,7 +20,7 @@ the `-standalone` exe needs nothing.
 The app asks what sends your volume keys:
 
 - **A volume knob or dial**: pressing the knob (Mute) switches modes.
-- **Volume keys on a keyboard**: Mute keeps muting Windows. Switch modes from the tray menu, or assign a spare key.
+- **Volume keys on a keyboard**: Mute keeps muting Windows, and **Scroll Lock** switches modes (you can reassign it).
 - **A Ulanzi D100H**: like a knob, plus its side buttons (see **Ulanzi D100H** below).
 
 You can change all of this later in **Settings…**. If you're updating from an earlier version, your settings stay
@@ -32,12 +32,27 @@ changes the volume through its own software, or is its own sound card, may not s
 
 ## Controls
 
+### Wheel / dial
+
 | Input                         | Action                                                       |
 |-------------------------------|--------------------------------------------------------------|
 | Turn the dial                 | Whatever the current mode does (see **Dial modes** below)    |
 | Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress` |
 | Dial buttons (once assigned)  | Cycle modes, open the Mode Picker, jump to a mode, hold for master, or pause |
+
+### Keyboard
+
+| Input                         | Action                                                       |
+|-------------------------------|--------------------------------------------------------------|
+| Volume Up / Down              | Same as turning the dial: whatever the current mode does     |
+| Mute                          | Mutes Windows as usual (when you chose *Volume keys on a keyboard*) |
+| **Scroll Lock**               | Cycle to the next dial mode. Assigned automatically when you choose *Volume keys on a keyboard* on first run; change it under **Dial Buttons** |
 | **Ctrl + Alt + M**            | Pause / resume the hook (the keys control Windows again)    |
+
+### Either
+
+| Input                         | Action                                                       |
+|-------------------------------|--------------------------------------------------------------|
 | Left-click tray icon          | Show the HUD with the current balance                        |
 
 ## Dial modes

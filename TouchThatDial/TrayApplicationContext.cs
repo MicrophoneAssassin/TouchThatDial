@@ -150,7 +150,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (_shutDown) return;
         var knob = new TaskDialogCommandLinkButton("A volume knob or dial", "Pressing the knob switches what it controls.");
-        var keys = new TaskDialogCommandLinkButton("Volume keys on a keyboard", "The Mute key keeps muting Windows. Switch modes from the tray menu.");
+        var keys = new TaskDialogCommandLinkButton("Volume keys on a keyboard", "The Mute key keeps muting Windows. Scroll Lock switches modes.");
         var d100h = new TaskDialogCommandLinkButton("A Ulanzi D100H", "Like a knob, and also sets up its side buttons.");
         _devicePage = new TaskDialogPage
         {
@@ -164,7 +164,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var choice = TaskDialog.ShowDialog(_devicePage, TaskDialogStartupLocation.CenterScreen);
         _devicePage = null;
         if (_shutDown) return;
-        if (choice == keys) UpdateConfigOnDisk(config => config.WheelPress = WheelPressAction.PassThrough);
+        if (choice == keys) UpdateConfigOnDisk(config => config.ApplyKeyboardPreset());
         else if (choice == d100h) UpdateConfigOnDisk(config => config.ApplyD100HPreset());
     }
 
