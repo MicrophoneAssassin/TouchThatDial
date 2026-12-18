@@ -68,7 +68,7 @@ Available actions:
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the wheel) to apply. It also applies itself after 5 idle seconds. **Ctrl+Y** (the D100H's Redo button) is assigned to this by default on a fresh config |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
-| Reset to Center                 | ChatMix balance back to 100% / 100%. **Ctrl+Z** (the D100H's Undo button, lower right) is assigned to this by default on a fresh config |
+| Reset to Center                 | ChatMix balance back to 100% / 100%. **Ctrl+V** (the D100H's top-left side button) is assigned to this by default on a fresh config |
 | Reset to Center (2 buttons)     | **Dial Buttons → Assign: Reset to Center (2 buttons)…**, then press the two buttons in turn. Pressing both within `ChordWindowMs` (400 ms) resets the balance. Both buttons are swallowed while the combo exists, so use two buttons you don't need on their own. Exception: a button that also has its own assignment (e.g. Ctrl+Y as Mode Picker) keeps it, and only counts toward the combo when pressed second |
 
 The app swallows assigned keys so they don't also reach the game. Windows marks the D100H's keys as
@@ -135,7 +135,7 @@ trailing commas are allowed.
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
   "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
     { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true },
-    { "Key": "Ctrl+Z", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ModePicker | TogglePause | ResetBalance
+    { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ModePicker | TogglePause | ResetBalance
   ],
   "ChordBindings": [              // two-button combos, e.g. { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }
   ],
