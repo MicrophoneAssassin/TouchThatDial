@@ -15,23 +15,24 @@ internal static class TrayIconRenderer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
 
+            var theme = HudOverlay.Theme;
             var knob = new RectangleF(2.5f, 2.5f, 27f, 27f);
-            using (var fill = new SolidBrush(Color.FromArgb(255, 30, 30, 36)))
+            using (var fill = new SolidBrush(theme.IconFill))
                 g.FillEllipse(fill, knob);
-            Color ringColor = bypassed ? Color.FromArgb(255, 120, 120, 120)
-                : masterMode ? Color.FromArgb(255, 61, 220, 151)
-                : Color.FromArgb(255, 235, 235, 240);
+            Color ringColor = bypassed ? theme.IconRingBypassed
+                : masterMode ? theme.IconRingMaster
+                : theme.IconRing;
             using (var ring = new Pen(ringColor, 2.5f))
                 g.DrawEllipse(ring, knob);
 
             // -100 → pointer at 7:30, 0 → 12:00, +100 → 4:30 (like a real 270° knob).
             double angle = (-90 + ChatMix.Clamp(balance) / 100.0 * 135.0) * Math.PI / 180.0;
             float cx = 16f, cy = 16f, r = 10f;
-            Color pointer = bypassed ? Color.FromArgb(255, 120, 120, 120)
-                : masterMode ? Color.FromArgb(255, 61, 220, 151)
+            Color pointer = bypassed ? theme.IconPointerBypassed
+                : masterMode ? theme.IconPointerMaster
                 : balance < 0 ? HudOverlay.GameAccent
                 : balance > 0 ? HudOverlay.ChatAccent
-                : Color.White;
+                : theme.IconPointer;
             using (var pen = new Pen(pointer, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
 

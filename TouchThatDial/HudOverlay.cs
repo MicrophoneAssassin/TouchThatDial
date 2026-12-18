@@ -12,7 +12,8 @@ namespace TouchThatDial;
 /// </summary>
 internal sealed class HudOverlay : Form
 {
-    /// <summary>Set from config (GameColor / ChatColor). Only touched on the UI thread.</summary>
+    /// <summary>Set from config (Theme, GameColor / ChatColor). Only touched on the UI thread.</summary>
+    public static HudTheme Theme { get; set; } = HudTheme.Dark;
     public static Color GameAccent { get; set; } = ColorText.Parse(AppConfig.DefaultGameColor, AppConfig.DefaultGameColor);
     public static Color ChatAccent { get; set; } = ColorText.Parse(AppConfig.DefaultChatColor, AppConfig.DefaultChatColor);
 
@@ -84,11 +85,11 @@ internal sealed class HudOverlay : Form
 
     public void ShowBalance(int balance)
     {
-        Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent));
+        Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent, Theme));
     }
 
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
-        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent), holdMs);
+        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
 
     // ---- Rendering --------------------------------------------------------------
 
@@ -196,31 +197,100 @@ internal sealed class HudOverlay : Form
 
     // ---- Drawing ----------------------------------------------------------------
 
-    private static void DrawPill(Graphics g, float s, Size size)
+    /// <summary>The panel outline for the theme's shape, inset to leave room for its glow or shadow.</summary>
+    private static GraphicsPath PanelPath(Size size, float s, HudTheme theme)
     {
-        var rect = new RectangleF(1, 1, size.Width - 2, size.Height - 2);
-        using var path = RoundedRect(rect, rect.Height / 2f);
-        using var fill = new SolidBrush(Color.FromArgb(222, 16, 16, 20));
-        using var border = new Pen(Color.FromArgb(46, 255, 255, 255), Math.Max(1f, 1f * s));
+        float inset = 1 + theme.Margin * s;
+        var r = new RectangleF(inset, inset, size.Width - 2 * inset, size.Height - 2 * inset);
+        return theme.Shape switch
+        {
+            HudShape.Rounded => RoundedRect(r, 14 * s),
+            HudShape.Square => RoundedRect(r, 4 * s),
+            HudShape.Cut => CutRect(r, 12 * s),
+            _ => PillRect(r),
+        };
+    }
+
+    private static void DrawPill(Graphics g, float s, Size size, HudTheme theme)
+    {
+        using var path = PanelPath(size, s, theme);
+
+        if (theme.Shadow is Color shadow)
+        {
+            // Soft drop shadow: a few widening, fading outlines below the panel.
+            var state = g.Save();
+            g.TranslateTransform(0, 2 * s);
+            for (int i = 4; i >= 1; i--)
+            {
+                using var pen = new Pen(Color.FromArgb(shadow.A / (i + 1), shadow), i * 2.5f * s) { LineJoin = LineJoin.Round };
+                g.DrawPath(pen, path);
+            }
+            g.Restore(state);
+        }
+
+        var bounds = path.GetBounds();
+        using Brush fill = theme.PanelFill2 is Color fill2
+            ? new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), theme.PanelFill, fill2,
+                theme.GradientAcross ? LinearGradientMode.Horizontal : LinearGradientMode.Vertical)
+            : new SolidBrush(theme.PanelFill);
         g.FillPath(fill, path);
+
+        if (theme.BorderGlow is Color glow)
+        {
+            foreach (float width in new[] { 7f, 4f })
+            {
+                using var pen = new Pen(Color.FromArgb(glow.A / 2, glow), width * s) { LineJoin = LineJoin.Round };
+                g.DrawPath(pen, path);
+            }
+        }
+        using var border = new Pen(theme.PanelBorder, Math.Max(1f, theme.BorderWidth * s));
         g.DrawPath(border, path);
     }
 
+    /// <summary>CRT-style lines over everything drawn so far, kept inside the panel.</summary>
+    private static void DrawScanlines(Graphics g, float s, Size size, HudTheme theme)
+    {
+        if (theme.Scanlines is not Color lines) return;
+        using var path = PanelPath(size, s, theme);
+        var state = g.Save();
+        g.SetClip(path);
+        using var pen = new Pen(lines, Math.Max(1f, 1f * s));
+        float step = Math.Max(2f, 3f * s);
+        for (float y = 0; y < size.Height; y += step) g.DrawLine(pen, 0, y, size.Width, y);
+        g.Restore(state);
+    }
+
+    /// <summary>Text with the theme's offset color "glitch" copies behind it, if it has them.</summary>
+    private static void DrawText(Graphics g, string text, Font font, Brush brush, RectangleF rect, StringFormat format,
+        float s, HudTheme theme)
+    {
+        if (theme.GlitchA is Color a && theme.GlitchB is Color b)
+        {
+            float d = 1.5f * s;
+            using var ba = new SolidBrush(a);
+            using var bb = new SolidBrush(b);
+            g.DrawString(text, font, ba, new RectangleF(rect.X - d, rect.Y, rect.Width, rect.Height), format);
+            g.DrawString(text, font, bb, new RectangleF(rect.X + d, rect.Y, rect.Width, rect.Height), format);
+        }
+        g.DrawString(text, font, brush, rect, format);
+    }
+
     /// <summary>Draws the ChatMix pill. Also used by the Settings window's preview.</summary>
-    internal static void DrawBalance(Graphics g, float s, Size size, int balance, Color gameAccent, Color chatAccent)
+    internal static void DrawBalance(Graphics g, float s, Size size, int balance, Color gameAccent, Color chatAccent,
+        HudTheme theme)
     {
         var (game, chat) = ChatMix.Volumes(balance);
-        DrawPill(g, s, size);
+        DrawPill(g, s, size, theme);
 
         float w = size.Width, h = size.Height;
         float pad = 30 * s;
         float sideWidth = 84 * s;
 
-        using var labelFont = new Font("Segoe UI", 10.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var valueFont = new Font("Segoe UI", 19f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var labelFont = new Font(theme.FontFamily, theme.LabelFontSize * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var valueFont = new Font(theme.NumberFontFamily, 19f * s, theme.NumberFontStyle, GraphicsUnit.Pixel);
 
-        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", game, gameAccent, StringAlignment.Near, labelFont, valueFont, s);
-        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", chat, chatAccent, StringAlignment.Far, labelFont, valueFont, s);
+        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", game, gameAccent, StringAlignment.Near, labelFont, valueFont, s, theme);
+        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", chat, chatAccent, StringAlignment.Far, labelFont, valueFont, s, theme);
 
         // Track
         float left = pad + sideWidth + 14 * s;
@@ -229,36 +299,76 @@ internal sealed class HudOverlay : Form
         float cy = h / 2f;
         float half = (right - left) / 2f;
         float thumbX = cx + balance / 100f * half;
+        Color accent = balance < 0 ? gameAccent : balance > 0 ? chatAccent : theme.Neutral;
 
-        using (var track = new Pen(Color.FromArgb(60, 255, 255, 255), 6 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        if (theme.TrackStyle == HudTrackStyle.Blocks)
+        {
+            DrawBlockTrack(g, s, left, right, cx, cy, thumbX, balance, accent, theme);
+            DrawScanlines(g, s, size, theme);
+            return;
+        }
+
+        float trackWidth = theme.TrackWidth * s;
+        using (var track = new Pen(theme.Track, trackWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawLine(track, left, cy, right, cy);
 
-        Color accent = balance < 0 ? gameAccent : balance > 0 ? chatAccent : Color.White;
         if (balance != 0)
         {
-            using var fillPen = new Pen(accent, 6 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var fillPen = new Pen(accent, trackWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawLine(fillPen, cx, cy, thumbX, cy);
         }
 
         // Centre detent tick
-        using (var tick = new Pen(Color.FromArgb(150, 255, 255, 255), 2 * s))
+        using (var tick = new Pen(theme.Tick, 2 * s))
             g.DrawLine(tick, cx, cy - 10 * s, cx, cy + 10 * s);
 
         // Thumb with soft glow
         float glowR = 13 * s, thumbR = 8 * s;
         using (var glow = new SolidBrush(Color.FromArgb(balance == 0 ? 40 : 70, accent)))
             g.FillEllipse(glow, thumbX - glowR, cy - glowR, glowR * 2, glowR * 2);
-        using (var thumb = new SolidBrush(Color.White))
+        using (var thumb = new SolidBrush(theme.Thumb))
             g.FillEllipse(thumb, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
         if (balance != 0)
         {
             using var ring = new Pen(accent, 2.5f * s);
             g.DrawEllipse(ring, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
         }
+        else if (theme.ThumbOutline is Color outline)
+        {
+            using var ring = new Pen(outline, 1.5f * s);
+            g.DrawEllipse(ring, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
+        }
+
+        DrawScanlines(g, s, size, theme);
+    }
+
+    /// <summary>Segmented bar (LCD / terminal look): unlit segments, lit ones from center to the thumb.</summary>
+    private static void DrawBlockTrack(Graphics g, float s, float left, float right, float cx, float cy, float thumbX,
+        int balance, Color accent, HudTheme theme)
+    {
+        const int segments = 24;
+        float segW = (right - left) / segments;
+        float gap = Math.Max(1f, 2f * s);
+        float segH = 10 * s;
+        using var unlit = new SolidBrush(theme.Track);
+        using var lit = new SolidBrush(accent);
+        for (int i = 0; i < segments; i++)
+        {
+            float x = left + i * segW;
+            float mid = x + segW / 2;
+            bool on = balance != 0 && (balance < 0 ? mid >= thumbX && mid <= cx : mid <= thumbX && mid >= cx);
+            g.FillRectangle(on ? lit : unlit, x + gap / 2, cy - segH / 2, segW - gap, segH);
+        }
+
+        using (var tick = new Pen(theme.Tick, 2 * s))
+            g.DrawLine(tick, cx, cy - 12 * s, cx, cy + 12 * s);
+
+        using var thumb = new SolidBrush(theme.Thumb);
+        g.FillRectangle(thumb, thumbX - 2.5f * s, cy - 12 * s, 5 * s, 24 * s);
     }
 
     private static void DrawSide(Graphics g, RectangleF area, string label, float volume, Color accent,
-        StringAlignment align, Font labelFont, Font valueFont, float s)
+        StringAlignment align, Font labelFont, Font valueFont, float s, HudTheme theme)
     {
         using var format = new StringFormat { Alignment = align, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         float cy = area.Height / 2f;
@@ -269,31 +379,58 @@ internal sealed class HudOverlay : Form
         // Attenuated side fades toward grey so the dominant side pops.
         int valueAlpha = 110 + (int)(145 * volume);
         using var labelBrush = new SolidBrush(accent);
-        using var valueBrush = new SolidBrush(Color.FromArgb(valueAlpha, 255, 255, 255));
+        using var valueBrush = new SolidBrush(Color.FromArgb(valueAlpha * theme.ValueText.A / 255, theme.ValueText));
         g.DrawString(label, labelFont, labelBrush, labelRect, format);
-        g.DrawString($"{ChatMix.Percent(volume)}%", valueFont, valueBrush, valueRect, format);
+        DrawText(g, $"{ChatMix.Percent(volume)}%", valueFont, valueBrush, valueRect, format, s, theme);
     }
 
-    private static void DrawMessage(Graphics g, float s, Size size, string title, string detail, Color accent)
+    private static void DrawMessage(Graphics g, float s, Size size, string title, string detail, Color accent,
+        HudTheme theme)
     {
-        DrawPill(g, s, size);
+        DrawPill(g, s, size, theme);
         float h = size.Height, cy = h / 2f;
-        using var titleFont = new Font("Segoe UI", 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var detailFont = new Font("Segoe UI", 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var titleFont = new Font(theme.FontFamily, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var detailFont = new Font(theme.FontFamily, 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
         using var titleBrush = new SolidBrush(accent);
-        using var detailBrush = new SolidBrush(Color.FromArgb(215, 255, 255, 255));
-        g.DrawString(title, titleFont, titleBrush, new RectangleF(24 * s, cy - 22 * s, size.Width - 48 * s, 20 * s), format);
+        using var detailBrush = new SolidBrush(theme.DetailText);
+        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, cy - 22 * s, size.Width - 48 * s, 20 * s), format, s, theme);
         g.DrawString(detail, detailFont, detailBrush, new RectangleF(24 * s, cy, size.Width - 48 * s, 20 * s), format);
+        DrawScanlines(g, s, size, theme);
     }
 
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    /// <summary>Stadium: fully round ends (the original HUD shape).</summary>
+    private static GraphicsPath PillRect(RectangleF r)
     {
-        float d = radius * 2;
+        float d = r.Height;
         var path = new GraphicsPath();
         path.AddArc(r.X, r.Y, d, d, 90, 180);
         path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
         path.CloseFigure();
+        return path;
+    }
+
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        float d = Math.Min(radius * 2, r.Height);
+        var path = new GraphicsPath();
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    /// <summary>Rectangle with the top-left and bottom-right corners cut off at 45°.</summary>
+    private static GraphicsPath CutRect(RectangleF r, float cut)
+    {
+        var path = new GraphicsPath();
+        path.AddPolygon(new[]
+        {
+            new PointF(r.X + cut, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right, r.Bottom - cut),
+            new PointF(r.Right - cut, r.Bottom), new PointF(r.X, r.Bottom), new PointF(r.X, r.Y + cut),
+        });
         return path;
     }
 

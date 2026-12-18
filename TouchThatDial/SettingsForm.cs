@@ -3,20 +3,29 @@ using System.Drawing.Text;
 
 namespace TouchThatDial;
 
-/// <summary>The settings chosen in the Settings window.</summary>
-internal sealed record SettingsResult(Color GameColor, Color ChatColor, int DetentsToFull);
+/// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
+internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape);
 
 /// <summary>
-/// Settings window: the two ChatMix colors (with a live HUD preview) and how many dial detents it takes
+/// Settings window: the HUD / tray theme, the two ChatMix colors (with a live HUD preview) and how many dial detents it takes
 /// to reach 100% Game or 100% Chat, typed in or measured by turning the dial.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
     private readonly KeyboardHook _hook;
     private readonly Action<SettingsResult> _save;
+    private readonly Action<HudTheme, Color, Color> _previewTheme;
 
-    private Color _game;
-    private Color _chat;
+    private HudTheme _theme;
+    private HudShape _shape;
+    private Color? _game; // null = the theme's own color
+    private Color? _chat;
+
+    private Color Game => _game ?? _theme.DefaultGame;
+    private Color Chat => _chat ?? _theme.DefaultChat;
+
+    private readonly ComboBox _themeBox;
+    private readonly ComboBox _shapeBox;
 
     private readonly Button _gameButton;
     private readonly Button _chatButton;
@@ -36,12 +45,16 @@ internal sealed class SettingsForm : Form
     private bool _measuring;
     private int _position, _min, _max;
 
-    public SettingsForm(AppConfig config, KeyboardHook hook, Action<SettingsResult> save)
+    /// <param name="preview">Called whenever the theme or colors change, to show them on the tray icon before Save.</param>
+    public SettingsForm(AppConfig config, KeyboardHook hook, Action<SettingsResult> save, Action<HudTheme, Color, Color> preview)
     {
         _hook = hook;
         _save = save;
-        _game = ColorText.Parse(config.GameColor, AppConfig.DefaultGameColor);
-        _chat = ColorText.Parse(config.ChatColor, AppConfig.DefaultChatColor);
+        _previewTheme = preview;
+        _theme = HudTheme.Find(config.Theme);
+        _shape = HudShapes.Parse(config.Shape);
+        _game = HudTheme.IsDefaultColor(config.GameColor, AppConfig.DefaultGameColor) ? null : ColorText.Parse(config.GameColor, AppConfig.DefaultGameColor);
+        _chat = HudTheme.IsDefaultColor(config.ChatColor, AppConfig.DefaultChatColor) ? null : ColorText.Parse(config.ChatColor, AppConfig.DefaultChatColor);
 
         Text = "Touch That Dial — Settings";
         Font = new Font("Segoe UI", 9f);
@@ -57,6 +70,27 @@ internal sealed class SettingsForm : Form
         try { Icon = TrayIconRenderer.Create(0, bypassed: false, masterMode: false); } catch { /* cosmetic */ }
 
         var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
+
+        // ---- Theme -----------------------------------------------------------------------
+        var themeGroup = NewGroup("Theme");
+        _themeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left };
+        foreach (var t in HudTheme.All) _themeBox.Items.Add(t);
+        _themeBox.SelectedItem = _theme;
+        _themeBox.SelectedIndexChanged += (_, _) =>
+        {
+            if (_themeBox.SelectedItem is HudTheme t) { _theme = t; RefreshColors(); }
+        };
+        _shapeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Anchor = AnchorStyles.Left };
+        foreach (var shape in HudShapes.All) _shapeBox.Items.Add(HudShapes.Name(shape));
+        _shapeBox.SelectedIndex = Math.Max(0, HudShapes.All.ToList().IndexOf(_shape));
+        _shapeBox.SelectedIndexChanged += (_, _) =>
+        {
+            if (_shapeBox.SelectedIndex >= 0) { _shape = HudShapes.All[_shapeBox.SelectedIndex]; RefreshPreview(); }
+        };
+        themeGroup.Controls.Add(Stack(
+            Row(new Label { Text = "HUD and tray icon:", AutoSize = true, Anchor = AnchorStyles.Left }, _themeBox,
+                new Label { Text = "HUD shape:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 0, 3, 0) }, _shapeBox),
+            Hint("Colors you pick below always win over the theme's own Game / Chat colors.")));
 
         // ---- Colors ----------------------------------------------------------------------
         var colors = NewGroup("ChatMix colors");
@@ -75,12 +109,12 @@ internal sealed class SettingsForm : Form
         colorGrid.Controls.Add(Row(_chatButton, _chatHex), 3, 0);
 
         var swap = new Button { Text = "Swap", AutoSize = true };
-        swap.Click += (_, _) => { (_game, _chat) = (_chat, _game); RefreshColors(); };
-        var defaults = new Button { Text = "Default Colors", AutoSize = true };
+        swap.Click += (_, _) => { (_game, _chat) = (Chat, Game); RefreshColors(); };
+        var defaults = new Button { Text = "Theme Colors", AutoSize = true };
         defaults.Click += (_, _) =>
         {
-            _game = ColorText.Parse(AppConfig.DefaultGameColor, AppConfig.DefaultGameColor);
-            _chat = ColorText.Parse(AppConfig.DefaultChatColor, AppConfig.DefaultChatColor);
+            _game = null;
+            _chat = null;
             RefreshColors();
         };
 
@@ -148,6 +182,7 @@ internal sealed class SettingsForm : Form
         AcceptButton = saveButton;
         CancelButton = cancelButton;
 
+        root.Controls.Add(themeGroup);
         root.Controls.Add(colors);
         root.Controls.Add(range);
         root.Controls.Add(buttons);
@@ -164,7 +199,7 @@ internal sealed class SettingsForm : Form
 
     private void PickColor(bool isGame)
     {
-        using var dialog = new ColorDialog { Color = isGame ? _game : _chat, FullOpen = true, AnyColor = true };
+        using var dialog = new ColorDialog { Color = isGame ? Game : Chat, FullOpen = true, AnyColor = true };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var picked = Color.FromArgb(255, dialog.Color);
         if (isGame) _game = picked; else _chat = picked;
@@ -173,19 +208,21 @@ internal sealed class SettingsForm : Form
 
     private void RefreshColors()
     {
-        _gameButton.BackColor = _game;
-        _chatButton.BackColor = _chat;
-        _gameHex.Text = ColorText.Format(_game);
-        _chatHex.Text = ColorText.Format(_chat);
+        _gameButton.BackColor = Game;
+        _chatButton.BackColor = Chat;
+        _gameHex.Text = ColorText.Format(Game) + (_game is null ? " (theme)" : "");
+        _chatHex.Text = ColorText.Format(Chat) + (_chat is null ? " (theme)" : "");
         RefreshPreview();
     }
 
     private void RefreshPreview()
     {
         _preview.Balance = _previewBalance.Value;
-        _preview.GameColor = _game;
-        _preview.ChatColor = _chat;
+        _preview.GameColor = Game;
+        _preview.ChatColor = Chat;
+        _preview.Theme = _theme.WithShape(_shape);
         _preview.Invalidate();
+        _previewTheme(_theme.WithShape(_shape), Game, Chat);
     }
 
     // ---- Dial range ------------------------------------------------------------------------
@@ -272,7 +309,7 @@ internal sealed class SettingsForm : Form
     private void SaveAndClose()
     {
         if (_measuring) FinishMeasuring(apply: true);
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value));
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape));
         Close();
     }
 
@@ -324,6 +361,7 @@ internal sealed class SettingsForm : Form
         public int Balance { get; set; }
         public Color GameColor { get; set; }
         public Color ChatColor { get; set; }
+        public HudTheme Theme { get; set; } = HudTheme.Dark;
 
         public PreviewPanel()
         {
@@ -344,7 +382,7 @@ internal sealed class SettingsForm : Form
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             var state = g.Save();
             g.TranslateTransform((Width - size.Width) / 2f, (Height - size.Height) / 2f);
-            HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor);
+            HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor, Theme);
             g.Restore(state);
         }
     }

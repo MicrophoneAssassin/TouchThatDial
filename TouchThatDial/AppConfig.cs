@@ -131,6 +131,9 @@ public sealed class AppConfig
     /// </summary>
     public string Theme { get; set; } = HudTheme.Dark.Name;
 
+    /// <summary>HUD outline: Theme (the theme's own), Pill, Rounded, Square or Cut. Unknown = Theme.</summary>
+    public string Shape { get; set; } = nameof(HudShape.Theme);
+
     /// <summary>Balance change per detent, possibly fractional (e.g. 100 / 30 detents = 3.33).</summary>
     [JsonIgnore]
     public double StepSize => DetentsToFull is int d ? 100.0 / d : Step;
@@ -210,6 +213,7 @@ public sealed class AppConfig
         GameColor = ColorText.Format(ColorText.Parse(GameColor, DefaultGameColor));
         ChatColor = ColorText.Format(ColorText.Parse(ChatColor, DefaultChatColor));
         Theme = HudTheme.Find(Theme).Name;
+        Shape = HudShapes.Parse(Shape).ToString();
         MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
         HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
         HudFadeMs = Math.Clamp(HudFadeMs, 0, 2_000);

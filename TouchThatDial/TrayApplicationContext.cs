@@ -190,7 +190,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     // ---- Modes & dial buttons ------------------------------------------------------
 
-    private static readonly Color MasterAccent = Color.FromArgb(255, 61, 220, 151);
+    private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
+    private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
 
     private void OnButtonPressed(ButtonAction action)
     {
@@ -397,7 +398,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.BeginLearn((spec, injected) => FinishLearn(spec, timedOut: false, dialOnly: injected));
         _learnTimeout.Stop();
         _learnTimeout.Start();
-        _hud.ShowMessage(title, detail, Color.White, holdMs: 10_000);
+        _hud.ShowMessage(title, detail, HudOverlay.Theme.Neutral, holdMs: 10_000);
     }
 
     private void FinishLearn(string? spec, bool timedOut, bool dialOnly = false)
@@ -410,13 +411,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _chordFirst = null;
             _hud.ShowMessage(timedOut ? "NO BUTTON DETECTED" : "CANCELLED",
                 timedOut ? "That button may not send a key Windows can see" : "No button was assigned",
-                Color.FromArgb(255, 240, 90, 90));
+                AlertAccent);
             return;
         }
 
         if (!dialOnly && string.Equals(spec, _config.BypassHotkey, StringComparison.OrdinalIgnoreCase))
         {
-            _hud.ShowMessage("ALREADY IN USE", $"{spec} is the Pause / Bypass hotkey", Color.FromArgb(255, 240, 90, 90));
+            _hud.ShowMessage("ALREADY IN USE", $"{spec} is the Pause / Bypass hotkey", AlertAccent);
             return;
         }
 
@@ -432,7 +433,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (string.Equals(spec, _chordFirst, StringComparison.OrdinalIgnoreCase))
             {
                 _chordFirst = null;
-                _hud.ShowMessage("PICK TWO DIFFERENT BUTTONS", "Both presses were the same button", Color.FromArgb(255, 240, 90, 90));
+                _hud.ShowMessage("PICK TWO DIFFERENT BUTTONS", "Both presses were the same button", AlertAccent);
                 return;
             }
 
@@ -497,9 +498,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         string hotkey = string.IsNullOrWhiteSpace(_config.BypassHotkey) ? "the tray menu" : _config.BypassHotkey;
         if (_bypassed)
-            _hud.ShowMessage("CHATMIX PAUSED", $"Volume keys control Windows  ·  {hotkey} to resume", Color.FromArgb(255, 240, 90, 90));
+            _hud.ShowMessage("CHATMIX PAUSED", $"Volume keys control Windows  ·  {hotkey} to resume", AlertAccent);
         else
-            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}", Color.FromArgb(255, 110, 220, 140));
+            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}", HudOverlay.Theme.ActiveAccent);
     }
 
     // ---- Menu ---------------------------------------------------------------------
@@ -577,13 +578,27 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             UpdateConfigOnDisk(config =>
             {
-                config.GameColor = ColorText.Format(result.GameColor);
-                config.ChatColor = ColorText.Format(result.ChatColor);
+                // null = the theme's own color, stored as the app default so later theme changes follow it.
+                config.GameColor = result.GameColor is Color game ? ColorText.Format(game) : AppConfig.DefaultGameColor;
+                config.ChatColor = result.ChatColor is Color chat ? ColorText.Format(chat) : AppConfig.DefaultChatColor;
                 config.DetentsToFull = result.DetentsToFull;
+                config.Theme = result.Theme.Name;
+                config.Shape = result.Shape.ToString();
             });
             ShowBalanceHud(force: true);
+        },
+        preview: (theme, game, chat) =>
+        {
+            // Unsaved choices show on the tray icon right away; closing the window puts the saved ones back.
+            SetTheme(theme, game, chat);
+            UpdateIndicators();
         });
-        _settingsForm.FormClosed += (_, _) => _settingsForm = null;
+        _settingsForm.FormClosed += (_, _) =>
+        {
+            _settingsForm = null;
+            ApplyThemeFromConfig();
+            UpdateIndicators();
+        };
         _settingsForm.Show();
         _settingsForm.Activate();
     }
@@ -658,8 +673,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (invalid.Count > 0 && showHotkeyErrors)
             Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
 
-        HudOverlay.GameAccent = ColorText.Parse(_config.GameColor, AppConfig.DefaultGameColor);
-        HudOverlay.ChatAccent = ColorText.Parse(_config.ChatColor, AppConfig.DefaultChatColor);
+        ApplyThemeFromConfig();
         _hud.HoldMs = _config.HudTimeoutMs;
         _hud.FadeMs = _config.HudFadeMs;
         _hud.BottomOffset = _config.HudBottomOffset;
@@ -682,6 +696,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         UpdateIndicators();
         return ok;
+    }
+
+    private void ApplyThemeFromConfig()
+    {
+        var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape));
+        SetTheme(theme, theme.Game(_config.GameColor), theme.Chat(_config.ChatColor));
+    }
+
+    private static void SetTheme(HudTheme theme, Color game, Color chat)
+    {
+        HudOverlay.Theme = theme;
+        HudOverlay.GameAccent = game;
+        HudOverlay.ChatAccent = chat;
     }
 
     // ---- Status ---------------------------------------------------------------------
