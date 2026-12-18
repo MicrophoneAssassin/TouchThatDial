@@ -13,6 +13,21 @@ internal enum DialAction
     MasterDown,
 }
 
+/// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
+internal enum PickerSignal
+{
+    /// <summary>The button went down: show the picker.</summary>
+    Open,
+    /// <summary>Dial turned clockwise.</summary>
+    Next,
+    /// <summary>Dial turned counter-clockwise.</summary>
+    Previous,
+    /// <summary>Apply the highlighted mode and close the picker.</summary>
+    Confirm,
+    /// <summary>The button was only tapped, not held: the picker stays open until confirmed.</summary>
+    Stuck,
+}
+
 /// <summary>A button binding resolved to a virtual-key code and modifier mask.</summary>
 internal readonly record struct ResolvedBinding(int Vk, uint Modifiers, ButtonAction Action, bool DialOnly, string Spec);
 
@@ -30,6 +45,12 @@ internal sealed class KeyboardHook : IDisposable
     private IntPtr _hook;
     private Action<string?, bool>? _learn;
     private int _holdVk = -1;
+
+    // Mode picker state. A press shorter than this counts as a tap (the D100H sends its keys as instant taps).
+    private const uint PickerTapMs = 300;
+    private bool _pickerOpen;
+    private int _pickerHeldVk = -1;
+    private uint _pickerDownTime;
 
     public KeyboardHook()
     {
@@ -67,6 +88,28 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Raised when a HoldForMaster button goes down (true) or up (false).</summary>
     public event Action<bool>? HoldChanged;
 
+    /// <summary>Raised while a ModePicker button is in use (open, dial turns, confirm).</summary>
+    public event Action<PickerSignal>? PickerInput;
+
+    /// <summary>True while the mode picker is open; the dial then steps through modes instead of changing volume.</summary>
+    public bool PickerOpen => _pickerOpen;
+
+    /// <summary>Closes the picker without raising anything (the app calls this when it finishes or cancels).</summary>
+    public void ClosePicker()
+    {
+        _pickerOpen = false;
+        _pickerHeldVk = -1;
+    }
+
+    private void Signal(PickerSignal signal) => _ui.Post(_ => PickerInput?.Invoke(signal), null);
+
+    private void ConfirmPicker()
+    {
+        _pickerOpen = false;
+        _pickerHeldVk = -1;
+        Signal(PickerSignal.Confirm);
+    }
+
     public bool IsLearning => _learn is not null;
 
     public void Install()
@@ -84,6 +127,7 @@ internal sealed class KeyboardHook : IDisposable
         _hook = IntPtr.Zero;
         _swallowedDown.Clear();
         _holdVk = -1;
+        ClosePicker();
     }
 
     /// <summary>Windows can silently drop a slow LL hook (e.g. after sleep); re-installing is cheap.</summary>
@@ -111,9 +155,9 @@ internal sealed class KeyboardHook : IDisposable
         bool keyDown = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
         bool injected = (data.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
 
-        if (LogKeys && keyDown)
+        if (LogKeys)
         {
-            string line = $"Key seen: {(Keys)vk} (vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")})";
+            string line = $"Key {(keyDown ? "DOWN" : "up  ")} @{data.time}ms: {(Keys)vk} (vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")})";
             _ui.Post(_ => Log.Write(line), null); // file I/O off the hook path
         }
 
@@ -127,6 +171,16 @@ internal sealed class KeyboardHook : IDisposable
             {
                 _holdVk = -1;
                 _ui.Post(_ => HoldChanged?.Invoke(false), null);
+            }
+            if (vk == _pickerHeldVk)
+            {
+                _pickerHeldVk = -1;
+                if (_pickerOpen)
+                {
+                    // A real hold confirms on release; a quick tap leaves the picker open for the next tap.
+                    if (unchecked(data.time - _pickerDownTime) >= PickerTapMs) ConfirmPicker();
+                    else Signal(PickerSignal.Stuck);
+                }
             }
             return (IntPtr)1;
         }
@@ -157,6 +211,20 @@ internal sealed class KeyboardHook : IDisposable
                     _holdVk = vk;
                     _ui.Post(_ => HoldChanged?.Invoke(true), null);
                 }
+                else if (binding.Action == ButtonAction.ModePicker)
+                {
+                    if (_pickerOpen)
+                    {
+                        ConfirmPicker(); // second tap while the picker is open
+                    }
+                    else
+                    {
+                        _pickerOpen = true;
+                        _pickerHeldVk = vk;
+                        _pickerDownTime = data.time;
+                        Signal(PickerSignal.Open);
+                    }
+                }
                 else
                 {
                     var action = binding.Action;
@@ -169,6 +237,17 @@ internal sealed class KeyboardHook : IDisposable
         // The dial itself
         if (!Bypassed && KeySpec.IsVolumeKey(vk))
         {
+            // Mode picker open: turns step through the modes, a wheel press confirms. Nothing reaches Windows.
+            if (_pickerOpen)
+            {
+                if (keyDown)
+                {
+                    if (vk == VK_VOLUME_MUTE) ConfirmPicker();
+                    else Signal(vk == VK_VOLUME_UP ? PickerSignal.Next : PickerSignal.Previous);
+                }
+                return (IntPtr)1;
+            }
+
             // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume.
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
             {

@@ -50,6 +50,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
+| Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the wheel) to apply. It also applies itself after 5 idle seconds. **Ctrl+Y** (the D100H's Redo button) is assigned to this by default on a fresh config |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%                        |
 
@@ -100,7 +101,7 @@ trailing commas are allowed.
   "GameProcess": null,             // null = "All Other Apps (Auto)", or e.g. "cs2"
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
   "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
-    { "Key": "F13", "Action": "CycleMode" }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | TogglePause | ResetBalance
+    { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ModePicker | TogglePause | ResetBalance
   ],
   "CycleModes": null,              // modes CycleMode steps through, e.g. ["ChatMix", "Master"]; null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct

@@ -44,6 +44,11 @@ public enum ButtonAction
     MasterMode,
     /// <summary>Master Volume mode only while the button is held.</summary>
     HoldForMaster,
+    /// <summary>
+    /// Hold the button and turn the dial to pick a mode; release to confirm. If the device only sends a
+    /// quick tap, the picker stays open instead: turn to pick, then tap again (or press the wheel) to confirm.
+    /// </summary>
+    ModePicker,
     /// <summary>Pause / resume the hook (works while paused too).</summary>
     TogglePause,
     /// <summary>Reset the ChatMix balance to center (100% / 100%).</summary>
@@ -80,6 +85,7 @@ public sealed class ButtonBinding
         ButtonAction.ChatMixMode => "ChatMix mode",
         ButtonAction.MasterMode => "Master Volume mode",
         ButtonAction.HoldForMaster => "Hold for Master Volume",
+        ButtonAction.ModePicker => "Mode Picker (hold + turn)",
         ButtonAction.TogglePause => "Pause / Bypass Hook",
         ButtonAction.ResetBalance => "Reset to Center",
         _ => action.ToString(),
@@ -114,7 +120,11 @@ public sealed class AppConfig
     public string BypassHotkey { get; set; } = "Ctrl+Alt+M";
 
     /// <summary>Dial buttons and what they do. Assign them from the tray menu (Dial Buttons → Assign…).</summary>
-    public List<ButtonBinding> ButtonBindings { get; set; } = new();
+    public List<ButtonBinding> ButtonBindings { get; set; } = new()
+    {
+        // The D100H's Redo button (Ctrl+Y): hold it and turn the dial to pick a mode.
+        new ButtonBinding { Key = "Ctrl+Y", Action = ButtonAction.ModePicker, DialOnly = true },
+    };
 
     /// <summary>
     /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added

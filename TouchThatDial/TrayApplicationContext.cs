@@ -23,6 +23,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _buttonsItem;
     private readonly System.Windows.Forms.Timer _pollTimer;
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
+    private readonly System.Windows.Forms.Timer _pickerTimeout = new() { Interval = 5_000 }; // idle picker confirms itself
+    private bool _pickerActive;
+    private bool _pickerStuck; // opened by a tap rather than a hold
+    private int _pickerIndex;
     private AppConfig _config;
     private Icon? _icon;
     private bool _bypassed;
@@ -42,10 +46,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.ActionRequested += OnDialAction;
         _hook.ButtonPressed += OnButtonPressed;
         _hook.HoldChanged += OnHoldChanged;
+        _hook.PickerInput += OnPickerInput;
         _hook.Install();
         Log.Write($"Started. Keyboard hook installed; elevated: {Environment.IsPrivilegedProcess}");
 
         _learnTimeout.Tick += (_, _) => FinishLearn(null, timedOut: true);
+        _pickerTimeout.Tick += (_, _) => FinishPicker();
 
         _hotKey = new HotKeyWindow();
         _hotKey.Pressed += ToggleBypass;
@@ -211,6 +217,73 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else if (_hook.Mode == DialMode.ChatMix) ShowBalanceHud(force: false);
     }
 
+    // ---- Mode picker (hold a ModePicker button and turn the dial) ------------------------
+
+    private void OnPickerInput(PickerSignal signal)
+    {
+        if (_shutDown) return;
+        var order = CycleOrder;
+        switch (signal)
+        {
+            case PickerSignal.Open:
+                _pickerActive = true;
+                _pickerStuck = false;
+                _pickerIndex = Math.Max(0, order.ToList().IndexOf(_hook.Mode));
+                RestartPickerTimeout();
+                ShowPicker();
+                break;
+            case PickerSignal.Next:
+            case PickerSignal.Previous:
+                if (!_pickerActive) return;
+                _pickerIndex = (_pickerIndex + (signal == PickerSignal.Next ? 1 : -1) + order.Count) % order.Count;
+                RestartPickerTimeout();
+                ShowPicker();
+                break;
+            case PickerSignal.Stuck:
+                if (!_pickerActive) return;
+                _pickerStuck = true;
+                RestartPickerTimeout();
+                ShowPicker();
+                break;
+            case PickerSignal.Confirm:
+                FinishPicker();
+                break;
+        }
+    }
+
+    private void RestartPickerTimeout()
+    {
+        _pickerTimeout.Stop();
+        _pickerTimeout.Start();
+    }
+
+    private void ShowPicker()
+    {
+        var order = CycleOrder;
+        string list = string.Join("   ", order.Select((mode, i) =>
+            i == _pickerIndex ? $"[ {DialModes.Name(mode)} ]" : DialModes.Name(mode)));
+        string title = _pickerStuck ? "PICK DIAL MODE  ·  tap again to confirm" : "PICK DIAL MODE  ·  release to confirm";
+        _hud.ShowMessage(title, list, MasterAccent, holdMs: 6_000);
+    }
+
+    /// <summary>Applies the highlighted mode and closes the picker (a no-op if it is already closed).</summary>
+    private void FinishPicker()
+    {
+        _pickerTimeout.Stop();
+        if (!_pickerActive) return;
+        _pickerActive = false;
+        _hook.ClosePicker();
+        var order = CycleOrder;
+        SetMode(order[Math.Clamp(_pickerIndex, 0, order.Count - 1)], announce: true);
+    }
+
+    private void CancelPicker()
+    {
+        _pickerTimeout.Stop();
+        _pickerActive = false;
+        _hook.ClosePicker();
+    }
+
     private IReadOnlyList<DialMode> CycleOrder => _config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
 
     private void CycleToNextMode()
@@ -360,6 +433,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ToggleBypass()
     {
+        CancelPicker();
         _bypassed = !_bypassed;
         _hook.Bypassed = _bypassed;
         UpdateIndicators();
@@ -605,6 +679,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hud.Dispose();
         _pollTimer.Dispose();
         _learnTimeout.Dispose();
+        _pickerTimeout.Dispose();
         _icon?.Dispose();
     }
 
