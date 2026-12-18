@@ -6,7 +6,7 @@ namespace TouchThatDial;
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
 /// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
-    List<DialMode>? CycleModes);
+    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords);
 
 /// <summary>
 /// Settings window: the HUD / tray theme, the two ChatMix colors (with a live HUD preview) and how many dial detents it takes
@@ -38,6 +38,14 @@ internal sealed class SettingsForm : Form
 
     private readonly Dictionary<DialMode, CheckBox> _modeBoxes = new();
     private readonly List<DialMode>? _savedCycle;
+
+    private readonly List<ButtonBinding> _buttons;
+    private readonly List<ChordBinding> _chords;
+    private readonly TableLayoutPanel _buttonRows;
+    private readonly ComboBox _assignAction;
+    private readonly Button _assignButton;
+    private readonly Label _assignStatus;
+    private bool _learning;
 
     private readonly NumericUpDown _detents;
     private readonly Label _perDetent;
@@ -117,6 +125,23 @@ internal sealed class SettingsForm : Form
             new Label { Text = "Include in the mode switcher button:", AutoSize = true, Anchor = AnchorStyles.Left },
             modeGrid,
             Hint("At least one mode stays on. The Mode Picker (hold + turn) and the tray menu still list every mode. With all modes on, modes added in later versions join too.")));
+
+        // ---- Dial buttons ----------------------------------------------------------------
+        _buttons = config.ButtonBindings.Select(b => new ButtonBinding { Key = b.Key, Action = b.Action, DialOnly = b.DialOnly }).ToList();
+        _chords = config.ChordBindings.Select(c => new ChordBinding { KeyA = c.KeyA, KeyB = c.KeyB, Action = c.Action, DialOnly = c.DialOnly }).ToList();
+        var buttonsGroup = NewGroup("Dial buttons");
+        _buttonRows = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
+        _assignAction = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Anchor = AnchorStyles.Left };
+        foreach (var action in AssignableActions) _assignAction.Items.Add(ButtonBinding.Describe(action));
+        _assignAction.SelectedIndex = 0;
+        _assignButton = new Button { Text = "Press a button…", AutoSize = true };
+        _assignButton.Click += (_, _) => { if (_learning) StopLearning("Cancelled."); else StartLearning(); };
+        _assignStatus = new Label { AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(3, 6, 3, 0) };
+        buttonsGroup.Controls.Add(Stack(
+            _buttonRows,
+            Row(new Label { Text = "Assign:", AutoSize = true, Anchor = AnchorStyles.Left }, _assignAction, _assignButton),
+            _assignStatus,
+            Hint("Pick what the button should do, click \"Press a button…\", then press it on the dial. Esc cancels. Removing a row or changing its action takes effect on Save.")));
 
         // ---- Colors ----------------------------------------------------------------------
         var colors = NewGroup("ChatMix colors");
@@ -210,6 +235,7 @@ internal sealed class SettingsForm : Form
 
         root.Controls.Add(themeGroup);
         root.Controls.Add(modesGroup);
+        root.Controls.Add(buttonsGroup);
         root.Controls.Add(colors);
         root.Controls.Add(range);
         root.Controls.Add(buttons);
@@ -221,6 +247,85 @@ internal sealed class SettingsForm : Form
         RefreshPerDetent();
         RefreshMeasure();
         RefreshModeBoxes();
+        RebuildButtonRows();
+    }
+
+    // ---- Dial buttons ----------------------------------------------------------------------
+
+    private static readonly ButtonAction[] AssignableActions =
+        Enum.GetValues<ButtonAction>().Where(a => a != ButtonAction.ToggleMode).ToArray();
+
+    private void RebuildButtonRows()
+    {
+        _buttonRows.SuspendLayout();
+        foreach (Control c in _buttonRows.Controls.Cast<Control>().ToList()) { _buttonRows.Controls.Remove(c); c.Dispose(); }
+        _buttonRows.RowStyles.Clear();
+        _buttonRows.RowCount = 0;
+
+        if (_buttons.Count == 0 && _chords.Count == 0)
+            _buttonRows.Controls.Add(new Label { Text = "(no buttons assigned)", AutoSize = true, ForeColor = SystemColors.GrayText }, 0, 0);
+
+        foreach (var binding in _buttons.ToList())
+        {
+            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+            foreach (var action in AssignableActions) combo.Items.Add(ButtonBinding.Describe(action));
+            combo.SelectedIndex = Math.Max(0, Array.IndexOf(AssignableActions, binding.Action == ButtonAction.ToggleMode ? ButtonAction.CycleMode : binding.Action));
+            combo.SelectedIndexChanged += (_, _) => binding.Action = AssignableActions[combo.SelectedIndex];
+            var remove = new Button { Text = "Remove", AutoSize = true };
+            remove.Click += (_, _) => { _buttons.Remove(binding); RebuildButtonRows(); };
+            AddButtonRow($"{binding.Key}{(binding.DialOnly ? "" : "  (keyboard too)")}", combo, remove);
+        }
+        foreach (var chord in _chords.ToList())
+        {
+            var label = new Label { Text = ButtonBinding.Describe(chord.Action), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 3) };
+            var remove = new Button { Text = "Remove", AutoSize = true };
+            remove.Click += (_, _) => { _chords.Remove(chord); RebuildButtonRows(); };
+            AddButtonRow($"{chord.KeyA} + {chord.KeyB}", label, remove);
+        }
+        _buttonRows.ResumeLayout();
+    }
+
+    private void AddButtonRow(string key, Control action, Button remove)
+    {
+        int row = _buttonRows.RowCount++;
+        _buttonRows.Controls.Add(new Label { Text = key, AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(110, 0), Margin = new Padding(3, 6, 3, 3) }, 0, row);
+        _buttonRows.Controls.Add(action, 1, row);
+        _buttonRows.Controls.Add(remove, 2, row);
+    }
+
+    private void StartLearning()
+    {
+        _learning = true;
+        _assignButton.Text = "Cancel";
+        _assignStatus.Text = "Press the button on the dial now (Esc to cancel)…";
+        _hook.BeginLearn(OnLearned);
+    }
+
+    private void StopLearning(string status)
+    {
+        if (_learning) _hook.CancelLearn();
+        _learning = false;
+        _assignButton.Text = "Press a button…";
+        _assignStatus.Text = status;
+    }
+
+    private void OnLearned(string? spec, bool dialOnly)
+    {
+        if (!_learning || IsDisposed) return;
+        _learning = false;
+        _assignButton.Text = "Press a button…";
+        if (spec is null) { _assignStatus.Text = "Cancelled."; return; }
+        if (!dialOnly && KeySpec.TryParse(spec, out uint mods, out _)
+            && (mods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
+        {
+            _assignStatus.Text = $"{spec} came from a keyboard, not the dial; assigning it would break it everywhere.";
+            return;
+        }
+        var action = AssignableActions[Math.Max(0, _assignAction.SelectedIndex)];
+        _buttons.RemoveAll(b => b.DialOnly == dialOnly && string.Equals(b.Key, spec, StringComparison.OrdinalIgnoreCase));
+        _buttons.Add(new ButtonBinding { Key = spec, Action = action, DialOnly = dialOnly });
+        _assignStatus.Text = $"{spec} → {ButtonBinding.Describe(action)}. Click Save to keep it.";
+        RebuildButtonRows();
     }
 
     // ---- Dial modes ------------------------------------------------------------------------
@@ -358,7 +463,8 @@ internal sealed class SettingsForm : Form
     private void SaveAndClose()
     {
         if (_measuring) FinishMeasuring(apply: true);
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle()));
+        StopLearning("");
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords));
         Close();
     }
 
@@ -366,6 +472,7 @@ internal sealed class SettingsForm : Form
     {
         _hook.MeasureInput -= OnMeasureInput;
         _hook.Measuring = false;
+        if (_learning) { _hook.CancelLearn(); _learning = false; }
         base.OnFormClosed(e);
     }
 

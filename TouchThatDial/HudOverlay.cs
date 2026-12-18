@@ -92,8 +92,12 @@ internal sealed class HudOverlay : Form
         Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent, Theme));
     }
 
+    /// <summary>Mode / status notification: larger than the ChatMix pill, matching the picker's text size.</summary>
+    private const int MessageWidth = 560;
+    private const int MessageHeight = 88;
+
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
-        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
+        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs, MessageHeight, MessageWidth);
 
     /// <summary>Most rows the list HUD shows at once; longer lists scroll to keep the selection visible.</summary>
     public const int PickerVisibleRows = 5;
@@ -109,11 +113,12 @@ internal sealed class HudOverlay : Form
 
     // ---- Rendering --------------------------------------------------------------
 
-    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHeight)
+    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHeight,
+        int logicalWidth = LogicalWidth)
     {
         var screen = Screen.PrimaryScreen!.Bounds;
         float scale = GetPrimaryScale(screen);
-        var size = new Size((int)Math.Round(LogicalWidth * scale), (int)Math.Round(logicalHeight * scale));
+        var size = new Size((int)Math.Round(logicalWidth * scale), (int)Math.Round(logicalHeight * scale));
 
         using (var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb))
         {
@@ -407,13 +412,13 @@ internal sealed class HudOverlay : Form
     {
         DrawPill(g, s, size, theme);
         float h = size.Height, cy = h / 2f;
-        using var titleFont = new Font(theme.FontFamily, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var detailFont = new Font(theme.FontFamily, 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var titleFont = new Font(theme.FontFamily, 16f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var detailFont = new Font(theme.FontFamily, 15f * s, FontStyle.Regular, GraphicsUnit.Pixel);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
         using var titleBrush = new SolidBrush(accent);
         using var detailBrush = new SolidBrush(theme.DetailText);
-        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, cy - 22 * s, size.Width - 48 * s, 20 * s), format, s, theme);
-        g.DrawString(detail, detailFont, detailBrush, new RectangleF(24 * s, cy, size.Width - 48 * s, 20 * s), format);
+        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, cy - 27 * s, size.Width - 48 * s, 26 * s), format, s, theme);
+        g.DrawString(detail, detailFont, detailBrush, new RectangleF(24 * s, cy + 1 * s, size.Width - 48 * s, 26 * s), format);
         DrawScanlines(g, s, size, theme);
     }
 

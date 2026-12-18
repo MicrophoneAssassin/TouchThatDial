@@ -711,6 +711,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.Theme = result.Theme.Name;
                 config.Shape = result.Shape.ToString();
                 config.CycleModes = result.CycleModes;
+                config.ButtonBindings = result.Buttons;
+                config.ChordBindings = result.Chords;
             });
             // A mode just taken out of the switcher shouldn't stay active with no way to cycle back to it.
             if (!CycleOrder.Contains(_hook.Mode)) SetMode(CycleOrder[0], announce: true);
