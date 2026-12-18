@@ -1,0 +1,305 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
+
+namespace TouchThatDial;
+
+internal enum Bucket
+{
+    None,
+    Game,
+    Chat,
+}
+
+/// <summary>
+/// Applies the ChatMix blend to per-application WASAPI sessions (the same sliders you see in the
+/// Windows Volume Mixer). All calls are made from the UI thread.
+/// </summary>
+internal sealed class AudioMixer : IDisposable
+{
+    private sealed record TrackedSession(AudioSessionControl Control, string Id, string ProcessName, int ProcessId, bool IsSystemSounds);
+
+    // Session instance identifiers look like "...|\Device\HarddiskVolume3\...\Discord.exe%b{...}|1%b1234".
+    private static readonly Regex ExeFromIdentifier = new(@"\\([^\\|%]+?)\.exe%", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private readonly MMDeviceEnumerator _enumerator = new();
+    private readonly List<MMDevice> _devices = new();
+    private readonly Dictionary<string, string> _nameCache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _touched = new(StringComparer.Ordinal); // sessions whose volume we set
+    private readonly HashSet<string> _known = new(StringComparer.Ordinal);   // sessions already given the blend
+    private readonly int _ownPid = Environment.ProcessId;
+    private List<TrackedSession> _sessions = new();
+    private string _deviceSignature = "";
+    private long _lastRefresh;
+    private AppConfig _config;
+
+    public AudioMixer(AppConfig config, int initialBalance)
+    {
+        _config = config;
+        Balance = ChatMix.Clamp(initialBalance);
+        RebuildDevicesIfChanged(force: true);
+        RefreshSessions();
+        ApplyAll();
+    }
+
+    public int Balance { get; private set; }
+
+    public string? DeviceName { get; private set; }
+
+    public void UpdateConfig(AppConfig config)
+    {
+        // ApplyAll() puts sessions that left a bucket back to 100%, so no restore pass (and no audible blip) is needed.
+        _config = config;
+        RebuildDevicesIfChanged(force: false);
+        RefreshSessions();
+        ApplyAll();
+    }
+
+    public void SetBalance(int balance)
+    {
+        Balance = ChatMix.Clamp(balance);
+        if (Environment.TickCount64 - _lastRefresh > 1000) RefreshSessions();
+        ApplyAll();
+    }
+
+    /// <summary>Periodic tick: follow default-device changes and give newly launched apps the current blend.</summary>
+    public void Poll()
+    {
+        RebuildDevicesIfChanged(force: false);
+        RefreshSessions();
+        foreach (var session in _sessions)
+        {
+            if (_known.Add(session.Id)) Apply(session);
+        }
+    }
+
+    public Bucket Classify(string processName, bool isSystemSounds, int pid)
+    {
+        if (isSystemSounds || pid == 0 || pid == _ownPid) return Bucket.None;
+        if (ProcessNames.Contains(_config.ChatProcesses, processName)) return Bucket.Chat;
+        if (_config.GameProcess is { } game)
+            return string.Equals(game, processName, StringComparison.OrdinalIgnoreCase) ? Bucket.Game : Bucket.None;
+        if (ProcessNames.Contains(_config.IgnoreProcesses, processName)) return Bucket.None;
+        return Bucket.Game;
+    }
+
+    /// <summary>Running apps (not Chat, not ignored, not system sounds) that can be picked as the Game source.</summary>
+    public IReadOnlyList<string> GetGameSourceCandidates() =>
+        _sessions
+            .Where(s => !s.IsSystemSounds && s.ProcessId != 0 && s.ProcessId != _ownPid)
+            .Where(s => !ProcessNames.Contains(_config.ChatProcesses, s.ProcessName))
+            .Where(s => !ProcessNames.Contains(_config.IgnoreProcesses, s.ProcessName))
+            .Select(s => s.ProcessName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>Counts of sessions currently in each bucket (for the tray tooltip/menu).</summary>
+    public (int Game, int Chat) BucketCounts()
+    {
+        int game = 0, chat = 0;
+        foreach (var s in _sessions)
+        {
+            switch (Classify(s.ProcessName, s.IsSystemSounds, s.ProcessId))
+            {
+                case Bucket.Game: game++; break;
+                case Bucket.Chat: chat++; break;
+            }
+        }
+        return (game, chat);
+    }
+
+    /// <summary>Changes the default device's master volume. Returns the new level in percent, or -1 on failure.</summary>
+    public int AdjustMaster(int deltaPercent)
+    {
+        try
+        {
+            using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var endpoint = device.AudioEndpointVolume;
+            float level = Math.Clamp(endpoint.MasterVolumeLevelScalar + deltaPercent / 100f, 0f, 1f);
+            endpoint.MasterVolumeLevelScalar = level;
+            if (deltaPercent > 0 && endpoint.Mute) endpoint.Mute = false;
+            return (int)Math.Round(level * 100);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Write("Master volume change failed", ex);
+            return -1;
+        }
+    }
+
+    /// <summary>Puts every session we changed back to 100%.</summary>
+    public void RestoreTouched()
+    {
+        foreach (var session in _sessions)
+        {
+            if (_touched.Contains(session.Id)) TrySetVolume(session, 1.0f);
+        }
+        _touched.Clear();
+        _known.Clear();
+    }
+
+    private void ApplyAll()
+    {
+        foreach (var session in _sessions)
+        {
+            _known.Add(session.Id);
+            Apply(session);
+        }
+    }
+
+    private void Apply(TrackedSession session)
+    {
+        var (game, chat) = ChatMix.Volumes(Balance);
+        switch (Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId))
+        {
+            case Bucket.Game:
+                if (TrySetVolume(session, game)) _touched.Add(session.Id);
+                break;
+            case Bucket.Chat:
+                if (TrySetVolume(session, chat)) _touched.Add(session.Id);
+                break;
+            default:
+                // A session that used to be in a bucket (e.g. Game Source changed) goes back to 100%.
+                if (_touched.Remove(session.Id)) TrySetVolume(session, 1.0f);
+                break;
+        }
+    }
+
+    private static bool TrySetVolume(TrackedSession session, float volume)
+    {
+        try
+        {
+            if (session.Control.State == AudioSessionState.AudioSessionStateExpired) return false;
+            var simple = session.Control.SimpleAudioVolume;
+            if (Math.Abs(simple.Volume - volume) > 0.001f) simple.Volume = volume;
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidComObjectException)
+        {
+            // The session closed between enumeration and update: harmless, it disappears on the next refresh.
+            return false;
+        }
+    }
+
+    private void RebuildDevicesIfChanged(bool force)
+    {
+        List<MMDevice> fresh = new();
+        try
+        {
+            if (_config.ScanAllOutputDevices)
+                fresh.AddRange(_enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active));
+            else
+                fresh.Add(_enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia));
+        }
+        catch (COMException)
+        {
+            // No output device right now (e.g. headset unplugged). Keep trying on the next poll.
+        }
+
+        string signature = string.Join("|", fresh.Select(d => d.ID).OrderBy(id => id, StringComparer.Ordinal));
+        if (!force && signature == _deviceSignature)
+        {
+            foreach (var d in fresh) d.Dispose();
+            return;
+        }
+
+        // The output device changed: undo our changes on the old one before switching.
+        RestoreTouched();
+        foreach (var d in _devices) d.Dispose();
+        _devices.Clear();
+        _devices.AddRange(fresh);
+        _deviceSignature = signature;
+        _sessions = new List<TrackedSession>();
+
+        try
+        {
+            DeviceName = _config.ScanAllOutputDevices
+                ? $"{_devices.Count} output devices"
+                : _devices.FirstOrDefault()?.FriendlyName;
+        }
+        catch (COMException)
+        {
+            DeviceName = null;
+        }
+    }
+
+    private void RefreshSessions()
+    {
+        var list = new List<TrackedSession>();
+        foreach (var device in _devices)
+        {
+            try
+            {
+                var manager = device.AudioSessionManager;
+                manager.RefreshSessions();
+                var sessions = manager.Sessions;
+                for (int i = 0; i < sessions.Count; i++)
+                {
+                    try
+                    {
+                        var control = sessions[i];
+                        if (control.State == AudioSessionState.AudioSessionStateExpired) continue;
+                        string id = control.GetSessionInstanceIdentifier;
+                        int pid = (int)control.GetProcessID;
+                        bool system = control.IsSystemSoundsSession;
+                        list.Add(new TrackedSession(control, id, ResolveName(id, pid, system), pid, system));
+                    }
+                    catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+                    {
+                        // Session vanished mid-enumeration.
+                    }
+                }
+            }
+            catch (COMException)
+            {
+                _deviceSignature = ""; // device went away; rebuild on the next poll
+            }
+        }
+
+        _sessions = list;
+        _lastRefresh = Environment.TickCount64;
+
+        var live = new HashSet<string>(list.Select(s => s.Id), StringComparer.Ordinal);
+        _known.IntersectWith(live);
+        _touched.IntersectWith(live);
+        foreach (string stale in _nameCache.Keys.Where(k => !live.Contains(k)).ToList())
+            _nameCache.Remove(stale);
+    }
+
+    private string ResolveName(string sessionId, int pid, bool isSystemSounds)
+    {
+        if (_nameCache.TryGetValue(sessionId, out string? cached)) return cached;
+
+        string name;
+        if (isSystemSounds || pid == 0)
+        {
+            name = "System Sounds";
+        }
+        else
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                name = process.ProcessName;
+            }
+            catch (Exception)
+            {
+                var match = ExeFromIdentifier.Match(sessionId);
+                name = match.Success ? match.Groups[1].Value : $"PID {pid}";
+            }
+        }
+
+        _nameCache[sessionId] = name;
+        return name;
+    }
+
+    public void Dispose()
+    {
+        foreach (var d in _devices) d.Dispose();
+        _devices.Clear();
+        _enumerator.Dispose();
+    }
+}

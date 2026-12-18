@@ -1,0 +1,618 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Microsoft.Win32;
+
+namespace TouchThatDial;
+
+/// <summary>Owns the tray icon, menu, keyboard hook, hotkey, mixer and HUD for the lifetime of the app.</summary>
+internal sealed class TrayApplicationContext : ApplicationContext
+{
+    private readonly SynchronizationContext _ui;
+    private readonly AppState _state;
+    private readonly AudioMixer _mixer;
+    private readonly KeyboardHook _hook;
+    private readonly HotKeyWindow _hotKey;
+    private readonly HudOverlay _hud;
+    private readonly NotifyIcon _tray;
+    private readonly ContextMenuStrip _menu;
+    private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _bypassItem;
+    private readonly ToolStripMenuItem _gameSourceItem;
+    private readonly ToolStripMenuItem _startupItem;
+    private readonly Dictionary<DialMode, ToolStripMenuItem> _modeItems = new();
+    private readonly ToolStripMenuItem _buttonsItem;
+    private readonly System.Windows.Forms.Timer _pollTimer;
+    private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
+    private AppConfig _config;
+    private Icon? _icon;
+    private bool _bypassed;
+    private bool _shutDown;
+
+    public TrayApplicationContext()
+    {
+        _ui = SynchronizationContext.Current!;
+
+        _config = ConfigStore.LoadConfig(out string? configError) ?? DefaultConfig();
+        _state = ConfigStore.LoadState();
+
+        _hud = new HudOverlay();
+        _mixer = new AudioMixer(_config, _state.Balance);
+
+        _hook = new KeyboardHook();
+        _hook.ActionRequested += OnDialAction;
+        _hook.ButtonPressed += OnButtonPressed;
+        _hook.HoldChanged += OnHoldChanged;
+        _hook.Install();
+        Log.Write($"Started. Keyboard hook installed; elevated: {Environment.IsPrivilegedProcess}");
+
+        _learnTimeout.Tick += (_, _) => FinishLearn(null, timedOut: true);
+
+        _hotKey = new HotKeyWindow();
+        _hotKey.Pressed += ToggleBypass;
+
+        // ---- Menu ----
+        _statusItem = new ToolStripMenuItem { Enabled = false };
+        var resetItem = new ToolStripMenuItem("Reset to Center", null, (_, _) => SetBalance(0));
+        _bypassItem = new ToolStripMenuItem("Pause / Bypass Hook", null, (_, _) => ToggleBypass());
+        var modeItem = new ToolStripMenuItem("Dial Mode");
+        foreach (DialMode mode in DialModes.All)
+        {
+            var captured = mode;
+            var item = new ToolStripMenuItem(DialModes.Name(mode), null, (_, _) => SetMode(captured, announce: true));
+            _modeItems[mode] = item;
+            modeItem.DropDownItems.Add(item);
+        }
+        _buttonsItem = new ToolStripMenuItem("Dial Buttons");
+        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
+        _gameSourceItem = new ToolStripMenuItem("Game Source");
+        _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
+        _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        var editItem = new ToolStripMenuItem("Edit Config…", null, (_, _) => OpenConfig());
+        var reloadItem = new ToolStripMenuItem("Reload Config", null, (_, _) => ReloadConfig());
+        var logKeysItem = new ToolStripMenuItem("Log Keys (Diagnostics)") { CheckOnClick = true };
+        logKeysItem.CheckedChanged += (_, _) =>
+        {
+            _hook.LogKeys = logKeysItem.Checked;
+            Log.Write(logKeysItem.Checked ? "--- Key logging ON ---" : "--- Key logging OFF ---");
+        };
+        var openLogItem = new ToolStripMenuItem("Open Log", null, (_, _) => OpenLog());
+        var diagnosticsItem = new ToolStripMenuItem("Diagnostics");
+        diagnosticsItem.DropDownItems.AddRange(new ToolStripItem[] { logKeysItem, openLogItem });
+        var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitThread());
+
+        _menu = new ContextMenuStrip();
+        _menu.Items.AddRange(new ToolStripItem[]
+        {
+            _statusItem,
+            new ToolStripSeparator(),
+            resetItem,
+            _bypassItem,
+            modeItem,
+            _buttonsItem,
+            _gameSourceItem,
+            new ToolStripSeparator(),
+            _startupItem,
+            editItem,
+            reloadItem,
+            diagnosticsItem,
+            new ToolStripSeparator(),
+            exitItem,
+        });
+        _menu.Opening += (_, _) => OnMenuOpening();
+
+        _tray = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ShowBalanceHud(force: true);
+        };
+
+        ApplySettings(showHotkeyErrors: true);
+
+        _pollTimer = new System.Windows.Forms.Timer { Interval = _config.SessionRefreshMs };
+        _pollTimer.Tick += (_, _) => SafePoll();
+        _pollTimer.Start();
+
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.SessionEnding += OnSessionEnding;
+        StartupRegistration.RefreshPathIfEnabled();
+
+        if (configError is not null)
+            Notify($"config.json could not be read, using defaults.\n{configError}", ToolTipIcon.Warning);
+    }
+
+    private static AppConfig DefaultConfig()
+    {
+        var config = new AppConfig();
+        config.Normalize();
+        return config;
+    }
+
+    // ---- Dial -------------------------------------------------------------------
+
+    private void OnDialAction(DialAction action)
+    {
+        if (_shutDown || _bypassed) return;
+        int step = _config.InvertDirection ? -_config.Step : _config.Step;
+
+        switch (action)
+        {
+            case DialAction.TowardGame:
+                SetBalance(_mixer.Balance - step);
+                break;
+            case DialAction.TowardChat:
+                SetBalance(_mixer.Balance + step);
+                break;
+            case DialAction.Reset:
+                SetBalance(0);
+                break;
+            case DialAction.MasterUp:
+            case DialAction.MasterDown:
+                int delta = action == DialAction.MasterUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
+                int level = _mixer.AdjustMaster(delta);
+                if (level >= 0 && _config.ShowHud)
+                    _hud.ShowMessage("MASTER VOLUME", $"{level}%", MasterAccent);
+                break;
+        }
+    }
+
+    private void SetBalance(int balance)
+    {
+        try
+        {
+            _mixer.SetBalance(balance);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Applying balance failed", ex);
+        }
+        _state.Balance = _mixer.Balance;
+        UpdateIndicators();
+        ShowBalanceHud(force: false);
+    }
+
+    private void ShowBalanceHud(bool force)
+    {
+        if (_config.ShowHud || force) _hud.ShowBalance(_mixer.Balance);
+    }
+
+    // ---- Modes & dial buttons ------------------------------------------------------
+
+    private static readonly Color MasterAccent = Color.FromArgb(255, 61, 220, 151);
+
+    private void OnButtonPressed(ButtonAction action)
+    {
+        if (_shutDown) return;
+        switch (action)
+        {
+            case ButtonAction.CycleMode:
+            case ButtonAction.ToggleMode:
+                CycleToNextMode();
+                break;
+            case ButtonAction.ChatMixMode:
+                SetMode(DialMode.ChatMix, announce: true);
+                break;
+            case ButtonAction.MasterMode:
+                SetMode(DialMode.Master, announce: true);
+                break;
+            case ButtonAction.TogglePause:
+                ToggleBypass();
+                break;
+        }
+    }
+
+    private void OnHoldChanged(bool held)
+    {
+        if (_shutDown) return;
+        UpdateIndicators();
+        if (held) AnnounceMode(DialMode.Master, holding: true);
+        else if (_hook.Mode == DialMode.ChatMix) ShowBalanceHud(force: false);
+    }
+
+    private IReadOnlyList<DialMode> CycleOrder => _config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
+
+    private void CycleToNextMode()
+    {
+        var order = CycleOrder;
+        int index = -1;
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (order[i] == _hook.Mode) { index = i; break; }
+        }
+        // Not in the cycle (e.g. picked from the menu) → start at the first mode in the cycle.
+        SetMode(order[(index + 1) % order.Count], announce: true);
+    }
+
+    private void SetMode(DialMode mode, bool announce)
+    {
+        _hook.Mode = mode;
+        UpdateIndicators();
+        if (announce) AnnounceMode(mode, holding: false);
+    }
+
+    private void AnnounceMode(DialMode mode, bool holding)
+    {
+        if (!_config.ShowHud) return;
+        if (mode == DialMode.ChatMix)
+        {
+            ShowBalanceHud(force: false);
+            return;
+        }
+        string how = _config.MasterVolumeMethod == MasterVolumeMethod.Direct ? "this app" : "Windows";
+        string position = CyclePosition(mode);
+        string detail = holding ? "Release the button to go back to ChatMix" : $"Dial controls master volume ({how}){position}";
+        _hud.ShowMessage("MASTER VOLUME MODE", detail, MasterAccent);
+    }
+
+    /// <summary>"  ·  mode 2 of 3" when the mode is part of a cycle of more than one mode.</summary>
+    private string CyclePosition(DialMode mode)
+    {
+        var order = CycleOrder;
+        int index = -1;
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (order[i] == mode) { index = i; break; }
+        }
+        return index >= 0 && order.Count > 1 ? $"  ·  mode {index + 1} of {order.Count}" : "";
+    }
+
+    private void RebuildButtonsMenu()
+    {
+        foreach (ToolStripItem old in _buttonsItem.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
+        _buttonsItem.DropDownItems.Clear();
+
+        if (_config.ButtonBindings.Count == 0)
+        {
+            _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("(no buttons assigned)") { Enabled = false });
+        }
+        else
+        {
+            foreach (var binding in _config.ButtonBindings)
+            {
+                string source = binding.DialOnly ? " (dial only)" : "";
+                _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{binding.Key}{source}  →  {ButtonBinding.Describe(binding.Action)}") { Enabled = false });
+            }
+        }
+
+        _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
+        foreach (ButtonAction action in Enum.GetValues<ButtonAction>())
+        {
+            if (action == ButtonAction.ToggleMode) continue; // legacy alias of CycleMode
+            var captured = action;
+            _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"Assign: {ButtonBinding.Describe(action)}…", null,
+                (_, _) => BeginLearn(captured)));
+        }
+        _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
+        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings())
+        {
+            Enabled = _config.ButtonBindings.Count > 0,
+        });
+    }
+
+    private ButtonAction _learnAction;
+
+    private void BeginLearn(ButtonAction action)
+    {
+        _learnAction = action;
+        _hook.BeginLearn((spec, injected) => FinishLearn(spec, timedOut: false, dialOnly: injected));
+        _learnTimeout.Stop();
+        _learnTimeout.Start();
+        _hud.ShowMessage("PRESS A BUTTON ON THE DIAL",
+            $"Assigning: {ButtonBinding.Describe(action)}  ·  Esc to cancel", Color.White, holdMs: 10_000);
+    }
+
+    private void FinishLearn(string? spec, bool timedOut, bool dialOnly = false)
+    {
+        _learnTimeout.Stop();
+        _hook.CancelLearn();
+
+        if (spec is null)
+        {
+            _hud.ShowMessage(timedOut ? "NO BUTTON DETECTED" : "CANCELLED",
+                timedOut ? "That button may not send a key Windows can see" : "No button was assigned",
+                Color.FromArgb(255, 240, 90, 90));
+            return;
+        }
+
+        if (!dialOnly && string.Equals(spec, _config.BypassHotkey, StringComparison.OrdinalIgnoreCase))
+        {
+            _hud.ShowMessage("ALREADY IN USE", $"{spec} is the Pause / Bypass hotkey", Color.FromArgb(255, 240, 90, 90));
+            return;
+        }
+
+        UpdateConfigOnDisk(config =>
+        {
+            config.ButtonBindings.RemoveAll(b => b.DialOnly == dialOnly && string.Equals(b.Key, spec, StringComparison.OrdinalIgnoreCase));
+            config.ButtonBindings.Add(new ButtonBinding { Key = spec, Action = _learnAction, DialOnly = dialOnly });
+        });
+        string where = dialOnly ? "  (dial only — your keyboard is unaffected)" : "";
+        _hud.ShowMessage("BUTTON ASSIGNED", $"{spec}  →  {ButtonBinding.Describe(_learnAction)}{where}", MasterAccent);
+    }
+
+    private void ClearBindings()
+    {
+        UpdateConfigOnDisk(config => config.ButtonBindings.Clear());
+        if (_hook.Mode != DialMode.ChatMix) SetMode(DialMode.ChatMix, announce: true);
+    }
+
+    /// <summary>Re-reads config.json (so hand edits are kept), changes it, saves it and applies it.</summary>
+    private void UpdateConfigOnDisk(Action<AppConfig> change)
+    {
+        var config = ConfigStore.LoadConfig(out _) ?? _config;
+        change(config);
+        config.Normalize();
+        try
+        {
+            ConfigStore.SaveConfig(config);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Saving config failed", ex);
+            Notify($"Could not save config.json: {ex.Message}", ToolTipIcon.Warning);
+        }
+        _config = config;
+        ApplySettings(showHotkeyErrors: false);
+    }
+
+    // ---- Bypass ---------------------------------------------------------------------
+
+    private void ToggleBypass()
+    {
+        _bypassed = !_bypassed;
+        _hook.Bypassed = _bypassed;
+        UpdateIndicators();
+
+        string hotkey = string.IsNullOrWhiteSpace(_config.BypassHotkey) ? "the tray menu" : _config.BypassHotkey;
+        if (_bypassed)
+            _hud.ShowMessage("CHATMIX PAUSED", $"Volume keys control Windows  ·  {hotkey} to resume", Color.FromArgb(255, 240, 90, 90));
+        else
+            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}", Color.FromArgb(255, 110, 220, 140));
+    }
+
+    // ---- Menu ---------------------------------------------------------------------
+
+    private void OnMenuOpening()
+    {
+        SafePoll();
+        UpdateIndicators();
+        try { _startupItem.Checked = StartupRegistration.IsEnabled(); }
+        catch (Exception ex) { Log.Write("Reading startup entry failed", ex); }
+        RebuildGameSourceMenu();
+        RebuildButtonsMenu();
+    }
+
+    private void RebuildGameSourceMenu()
+    {
+        foreach (ToolStripItem old in _gameSourceItem.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
+        _gameSourceItem.DropDownItems.Clear();
+
+        string? selected = _config.GameProcess;
+        var auto = new ToolStripMenuItem("All Other Apps (Auto)", null, (_, _) => SetGameSource(null))
+        {
+            Checked = selected is null,
+        };
+        _gameSourceItem.DropDownItems.Add(auto);
+        _gameSourceItem.DropDownItems.Add(new ToolStripSeparator());
+
+        var names = _mixer.GetGameSourceCandidates().ToList();
+        if (selected is not null && !ProcessNames.Contains(names, selected))
+            names.Insert(0, selected);
+
+        if (names.Count == 0)
+            _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(no other apps playing audio)") { Enabled = false });
+
+        foreach (string name in names)
+        {
+            bool isSelected = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase);
+            bool running = ProcessNames.Contains(_mixer.GetGameSourceCandidates(), name);
+            string captured = name;
+            _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem(running ? name : $"{name} (not running)", null,
+                (_, _) => SetGameSource(captured)) { Checked = isSelected });
+        }
+    }
+
+    private void SetGameSource(string? processName)
+    {
+        UpdateConfigOnDisk(config => config.GameProcess = processName);
+        ShowBalanceHud(force: false);
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            bool enable = !StartupRegistration.IsEnabled();
+            StartupRegistration.SetEnabled(enable);
+            _startupItem.Checked = enable;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Changing startup entry failed", ex);
+            Notify($"Could not change the startup setting: {ex.Message}", ToolTipIcon.Error);
+        }
+    }
+
+    private void OpenConfig()
+    {
+        if (!File.Exists(ConfigStore.ConfigPath))
+            ConfigStore.SaveConfig(_config);
+        try
+        {
+            Process.Start(new ProcessStartInfo(ConfigStore.ConfigPath) { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+            // No app associated with .json: fall back to Notepad.
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{ConfigStore.ConfigPath}\"") { UseShellExecute = true });
+        }
+    }
+
+    private void OpenLog()
+    {
+        string path = Path.Combine(ConfigStore.Folder, "log.txt");
+        if (!File.Exists(path)) Log.Write("Log opened");
+        Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
+
+    private void ReloadConfig()
+    {
+        var config = ConfigStore.LoadConfig(out string? error);
+        if (config is null)
+        {
+            Notify($"config.json has an error, keeping the current settings.\n{error}", ToolTipIcon.Warning);
+            return;
+        }
+        _config = config;
+        if (ApplySettings(showHotkeyErrors: true))
+            Notify("Config reloaded.", ToolTipIcon.Info);
+    }
+
+    /// <summary>Pushes the current config into every component. Returns false if something needed a warning.</summary>
+    private bool ApplySettings(bool showHotkeyErrors)
+    {
+        _hook.MasterMethod = _config.MasterVolumeMethod;
+        _hook.ShiftForMaster = _config.ShiftForMasterVolume;
+
+        var resolved = new List<ResolvedBinding>();
+        var invalid = new List<string>();
+        foreach (var b in _config.ButtonBindings)
+        {
+            if (KeySpec.TryParse(b.Key, out uint mods, out Keys key) && !KeySpec.IsVolumeKey((int)key) && !KeySpec.IsModifierKey((int)key))
+                resolved.Add(new ResolvedBinding((int)key, mods, b.Action, b.DialOnly, b.Key));
+            else
+                invalid.Add(b.Key);
+        }
+        _hook.Bindings = resolved;
+        if (invalid.Count > 0 && showHotkeyErrors)
+            Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
+
+        _hud.HoldMs = _config.HudTimeoutMs;
+        _hud.FadeMs = _config.HudFadeMs;
+        _hud.BottomOffset = _config.HudBottomOffset;
+
+        try
+        {
+            _mixer.UpdateConfig(_config);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Applying config to the mixer failed", ex);
+        }
+
+        if (_pollTimer is not null) _pollTimer.Interval = _config.SessionRefreshMs;
+
+        bool ok = _hotKey.Register(_config.BypassHotkey, out string? hotkeyError);
+        _bypassItem.ShortcutKeyDisplayString = ok && !string.IsNullOrWhiteSpace(_config.BypassHotkey) ? _config.BypassHotkey : null;
+        if (!ok && showHotkeyErrors)
+            Notify($"Bypass hotkey not registered: {hotkeyError}", ToolTipIcon.Warning);
+
+        UpdateIndicators();
+        return ok;
+    }
+
+    // ---- Status ---------------------------------------------------------------------
+
+    private void UpdateIndicators()
+    {
+        string balance = ChatMix.Describe(_mixer.Balance);
+        bool master = _hook.EffectiveMode == DialMode.Master;
+        _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
+            : master ? $"Balance: {balance} — Master Volume mode"
+            : $"Balance: {balance}";
+        _bypassItem.Checked = _bypassed;
+        foreach (var (mode, item) in _modeItems) item.Checked = _hook.Mode == mode;
+
+        var (gameCount, chatCount) = _mixer.BucketCounts();
+        string source = _config.GameProcess ?? "Auto";
+        string tip = _bypassed
+            ? $"Touch That Dial — paused\n{balance}"
+            : master ? $"Touch That Dial — Master Volume mode\n{balance}"
+            : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
+        _tray.Text = tip.Length > 127 ? tip[..127] : tip;
+
+        var old = _icon;
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master);
+        _tray.Icon = _icon;
+        old?.Dispose();
+    }
+
+    private void Notify(string text, ToolTipIcon icon) => _tray.ShowBalloonTip(4000, "Touch That Dial", text, icon);
+
+    private void SafePoll()
+    {
+        if (_shutDown) return;
+        try
+        {
+            _mixer.Poll();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Session refresh failed", ex);
+        }
+    }
+
+    // ---- System events ------------------------------------------------------------------
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+        _ui.Post(_ =>
+        {
+            if (_shutDown) return;
+            try
+            {
+                _hook.Reinstall(); // Windows can drop low-level hooks across sleep
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Re-installing the keyboard hook failed", ex);
+            }
+            SafePoll();
+        }, null);
+    }
+
+    private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => _ui.Send(_ => Shutdown(), null);
+
+    // ---- Shutdown -----------------------------------------------------------------------
+
+    private void Shutdown()
+    {
+        if (_shutDown) return;
+        _shutDown = true;
+
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.SessionEnding -= OnSessionEnding;
+        _pollTimer.Stop();
+        _learnTimeout.Stop();
+
+        _hook.Dispose();   // UnhookWindowsHookEx
+        _hotKey.Dispose(); // UnregisterHotKey
+
+        ConfigStore.SaveState(_state);
+        if (_config.RestoreVolumesOnExit)
+        {
+            try { _mixer.RestoreTouched(); }
+            catch (Exception ex) { Log.Write("Restoring volumes failed", ex); }
+        }
+        _mixer.Dispose();
+
+        _tray.Visible = false;
+        _tray.Dispose();
+        _menu.Dispose();
+        _hud.Dispose();
+        _pollTimer.Dispose();
+        _learnTimeout.Dispose();
+        _icon?.Dispose();
+    }
+
+    protected override void ExitThreadCore()
+    {
+        Shutdown();
+        base.ExitThreadCore();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Shutdown();
+        base.Dispose(disposing);
+    }
+}

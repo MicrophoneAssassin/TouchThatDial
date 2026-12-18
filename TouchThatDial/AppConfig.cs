@@ -1,0 +1,286 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace TouchThatDial;
+
+/// <summary>What the dial controls. A new mode added here shows up in the Dial Mode menu and the cycle automatically.</summary>
+public enum DialMode
+{
+    /// <summary>Game / Chat crossfade.</summary>
+    ChatMix,
+    /// <summary>Windows master volume.</summary>
+    Master,
+}
+
+internal static class DialModes
+{
+    public static IReadOnlyList<DialMode> All { get; } = Enum.GetValues<DialMode>();
+
+    public static string Name(DialMode mode) => mode switch
+    {
+        DialMode.ChatMix => "ChatMix (Game / Chat)",
+        DialMode.Master => "Master Volume",
+        _ => mode.ToString(),
+    };
+}
+
+/// <summary>How the dial changes master volume while in Master mode.</summary>
+public enum MasterVolumeMethod
+{
+    /// <summary>Let the key through untouched so Windows changes master volume (with its own flyout).</summary>
+    PassThrough,
+    /// <summary>Swallow the key and change the default device's master volume directly (shows the HUD).</summary>
+    Direct,
+}
+
+/// <summary>What a dial button does when pressed.</summary>
+public enum ButtonAction
+{
+    /// <summary>Step to the next mode in CycleModes, wrapping around.</summary>
+    CycleMode,
+    /// <summary>Switch to ChatMix mode.</summary>
+    ChatMixMode,
+    /// <summary>Switch to Master Volume mode.</summary>
+    MasterMode,
+    /// <summary>Master Volume mode only while the button is held.</summary>
+    HoldForMaster,
+    /// <summary>Pause / resume the hook (works while paused too).</summary>
+    TogglePause,
+    /// <summary>Old name for CycleMode, still accepted in config.json and converted on load.</summary>
+    ToggleMode,
+}
+
+/// <summary>A key sent by one of the dial's buttons, e.g. { "Key": "F13", "Action": "CycleMode" }.</summary>
+public sealed class ButtonBinding
+{
+    public string Key { get; set; } = "";
+    public ButtonAction Action { get; set; } = ButtonAction.CycleMode;
+
+    /// <summary>
+    /// Match only keys delivered as injected input, which is how Windows delivers the D100H's keys.
+    /// Lets a dial button that sends e.g. Ctrl+C switch modes while Ctrl+C on the keyboard still copies.
+    /// Set automatically when a button is assigned from the tray menu.
+    /// </summary>
+    public bool DialOnly { get; set; }
+
+    public static string Describe(ButtonAction action) => action switch
+    {
+        ButtonAction.CycleMode or ButtonAction.ToggleMode => "Cycle Dial Mode",
+        ButtonAction.ChatMixMode => "ChatMix mode",
+        ButtonAction.MasterMode => "Master Volume mode",
+        ButtonAction.HoldForMaster => "Hold for Master Volume",
+        ButtonAction.TogglePause => "Pause / Bypass Hook",
+        _ => action.ToString(),
+    };
+}
+
+/// <summary>User-editable settings, stored in %APPDATA%\TouchThatDial\config.json.</summary>
+public sealed class AppConfig
+{
+    /// <summary>Balance change per dial detent (1-50).</summary>
+    public int Step { get; set; } = 5;
+
+    /// <summary>Flip the dial direction (Volume Up shifts toward Game instead of Chat).</summary>
+    public bool InvertDirection { get; set; }
+
+    /// <summary>Process names (without .exe) whose audio is treated as Chat.</summary>
+    public List<string> ChatProcesses { get; set; } = new()
+    {
+        "Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64",
+    };
+
+    /// <summary>Process names never treated as Game in Auto mode.</summary>
+    public List<string> IgnoreProcesses { get; set; } = new()
+    {
+        "explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg",
+    };
+
+    /// <summary>Single process to treat as Game. Empty / null = "All Other Apps (Auto)".</summary>
+    public string? GameProcess { get; set; }
+
+    /// <summary>Global hotkey that toggles Pause / Bypass Hook. Empty disables it.</summary>
+    public string BypassHotkey { get; set; } = "Ctrl+Alt+M";
+
+    /// <summary>Dial buttons and what they do. Assign them from the tray menu (Dial Buttons → Assign…).</summary>
+    public List<ButtonBinding> ButtonBindings { get; set; } = new();
+
+    /// <summary>
+    /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added
+    /// in future versions join the cycle automatically.
+    /// </summary>
+    public List<DialMode>? CycleModes { get; set; }
+
+    /// <summary>Also treat Shift + turn as Master Volume (off by default; the dial buttons replace it).</summary>
+    public bool ShiftForMasterVolume { get; set; }
+
+    /// <summary>PassThrough (Windows does it, with its flyout) or Direct (this app does it, with its HUD).</summary>
+    public MasterVolumeMethod MasterVolumeMethod { get; set; } = MasterVolumeMethod.PassThrough;
+
+    /// <summary>Master volume change per detent when MasterVolumeMethod is Direct (1-20 percent).</summary>
+    public int MasterVolumeStep { get; set; } = 2;
+
+    public bool ShowHud { get; set; } = true;
+    public int HudTimeoutMs { get; set; } = 1500;
+    public int HudFadeMs { get; set; } = 250;
+
+    /// <summary>Distance (in logical pixels) between the HUD and the bottom of the primary monitor.</summary>
+    public int HudBottomOffset { get; set; } = 140;
+
+    /// <summary>How often new audio sessions are picked up and given the current blend.</summary>
+    public int SessionRefreshMs { get; set; } = 2000;
+
+    /// <summary>Also manage sessions on non-default output devices.</summary>
+    public bool ScanAllOutputDevices { get; set; }
+
+    /// <summary>Put every app we attenuated back to 100% when the app exits.</summary>
+    public bool RestoreVolumesOnExit { get; set; } = true;
+
+    public void Normalize()
+    {
+        Step = Math.Clamp(Step, 1, 50);
+        MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
+        HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
+        HudFadeMs = Math.Clamp(HudFadeMs, 0, 2_000);
+        HudBottomOffset = Math.Clamp(HudBottomOffset, 0, 2_000);
+        SessionRefreshMs = Math.Clamp(SessionRefreshMs, 500, 60_000);
+        ChatProcesses = CleanList(ChatProcesses);
+        IgnoreProcesses = CleanList(IgnoreProcesses);
+        GameProcess = string.IsNullOrWhiteSpace(GameProcess) ? null : ProcessNames.Normalize(GameProcess);
+        BypassHotkey ??= "";
+        ButtonBindings = (ButtonBindings ?? new())
+            .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Key))
+            .ToList();
+        foreach (var b in ButtonBindings)
+        {
+            if (b.Action == ButtonAction.ToggleMode) b.Action = ButtonAction.CycleMode;
+        }
+        CycleModes = CycleModes?.Where(Enum.IsDefined).Distinct().ToList();
+        if (CycleModes is { Count: 0 }) CycleModes = null;
+    }
+
+    private static List<string> CleanList(List<string>? list) =>
+        (list ?? new List<string>())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(ProcessNames.Normalize)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+}
+
+/// <summary>Runtime state that the app writes itself (kept apart from config.json so we never clobber hand edits).</summary>
+public sealed class AppState
+{
+    public int Balance { get; set; }
+}
+
+internal static class ProcessNames
+{
+    public static string Normalize(string name)
+    {
+        name = name.Trim();
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
+    public static bool Contains(IEnumerable<string> list, string name) =>
+        list.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+}
+
+internal static class ConfigStore
+{
+    public static readonly string Folder =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TouchThatDial");
+
+    public static string ConfigPath => Path.Combine(Folder, "config.json");
+    public static string StatePath => Path.Combine(Folder, "state.json");
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    /// <summary>Loads config.json, creating it with defaults on first run. Returns null (and an error) if it is invalid.</summary>
+    public static AppConfig? LoadConfig(out string? error)
+    {
+        error = null;
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            if (!File.Exists(ConfigPath))
+            {
+                var defaults = new AppConfig();
+                defaults.Normalize();
+                SaveConfig(defaults);
+                return defaults;
+            }
+
+            var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Options) ?? new AppConfig();
+            config.Normalize();
+            return config;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            error = ex.Message;
+            return null;
+        }
+    }
+
+    public static void SaveConfig(AppConfig config)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(ConfigPath, JsonSerializer.Serialize(config, Options));
+    }
+
+    public static AppState LoadState()
+    {
+        try
+        {
+            if (File.Exists(StatePath))
+                return JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath), Options) ?? new AppState();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Could not read state.json", ex);
+        }
+        return new AppState();
+    }
+
+    public static void SaveState(AppState state)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(state, Options));
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Could not write state.json", ex);
+        }
+    }
+}
+
+internal static class Log
+{
+    private static readonly object Gate = new();
+
+    public static void Write(string message, Exception? ex = null)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(ConfigStore.Folder);
+                string path = Path.Combine(ConfigStore.Folder, "log.txt");
+                if (File.Exists(path) && new FileInfo(path).Length > 512 * 1024)
+                    File.Delete(path);
+                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{(ex is null ? "" : Environment.NewLine + ex)}{Environment.NewLine}");
+            }
+        }
+        catch
+        {
+            // Logging must never take the app down.
+        }
+    }
+}
