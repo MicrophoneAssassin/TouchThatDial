@@ -18,14 +18,14 @@ internal static class TrayIconRenderer
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
 
-            var theme = HudOverlay.Theme;
+            var theme = HudTheme.Dark; // the tray icon looks the same in every theme
             var knob = new RectangleF(2.5f, 2.5f, 27f, 27f);
             using (var fill = new SolidBrush(theme.IconFill))
                 g.FillEllipse(fill, knob);
             bool mic = micLevel >= 0;
             Color ringColor = bypassed ? theme.IconRingBypassed
-                : mic ? HudOverlay.ChatAccent
-                : mediaMode ? HudOverlay.GameAccent
+                : mic ? HudOverlay.TrayChat
+                : mediaMode ? HudOverlay.TrayGame
                 : appMode ? theme.AppAccent
                 : masterMode ? theme.IconRingMaster
                 : theme.IconRing;
@@ -40,12 +40,12 @@ internal static class TrayIconRenderer
                 : (-90 + ChatMix.Clamp(balance) / 100.0 * 135.0) * Math.PI / 180.0;
             float cx = 16f, cy = 16f, r = 10f;
             Color pointer = bypassed ? theme.IconPointerBypassed
-                : mic ? HudOverlay.ChatAccent
-                : mediaMode ? HudOverlay.GameAccent
+                : mic ? HudOverlay.TrayChat
+                : mediaMode ? HudOverlay.TrayGame
                 : appMode ? theme.AppAccent
                 : masterMode ? theme.IconPointerMaster
-                : balance < 0 ? HudOverlay.GameAccent
-                : balance > 0 ? HudOverlay.ChatAccent
+                : balance < 0 ? HudOverlay.TrayGame
+                : balance > 0 ? HudOverlay.TrayChat
                 : theme.IconPointer;
             using (var pen = new Pen(pointer, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));

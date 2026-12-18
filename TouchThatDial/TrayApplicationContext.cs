@@ -51,6 +51,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.ActionRequested += OnDialAction;
         _hook.ButtonPressed += OnButtonPressed;
         _hook.HoldChanged += OnHoldChanged;
+        _hook.SpotifyHoldChanged += OnSpotifyHoldChanged;
         _hook.PickerInput += OnPickerInput;
         _hook.Install();
         Log.Write($"Started. Keyboard hook installed; elevated: {Environment.IsPrivilegedProcess}");
@@ -189,6 +190,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 else if (app.Value.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.Value.App} isn't playing audio", AlertAccent);
                 else _hud.ShowMessage("APP VOLUME", $"{app.Value.App}  ·  {app.Value.Level}%", AppAccent);
                 break;
+            case DialAction.SpotifyUp:
+            case DialAction.SpotifyDown:
+                int spDelta = action == DialAction.SpotifyUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
+                AppVolumeResult spotify = default;
+                try { spotify = _mixer.AdjustApp("Spotify", spDelta); }
+                catch (Exception ex) { Log.Write("Spotify volume change failed", ex); spotify = new AppVolumeResult("Spotify", -1); }
+                if (!_config.ShowHud) break;
+                if (spotify.Level < 0) _hud.ShowMessage("SPOTIFY VOLUME", "Spotify isn't playing audio", AlertAccent);
+                else _hud.ShowMessage("SPOTIFY VOLUME", $"{spotify.Level}%", AppAccent);
+                break;
             case DialAction.MicUp:
             case DialAction.MicDown:
                 int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
@@ -256,6 +267,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (!_bypassed) SetBalance(0);
                 break;
         }
+    }
+
+    private void OnSpotifyHoldChanged(bool held)
+    {
+        if (_shutDown || !_config.ShowHud) return;
+        if (held) _hud.ShowMessage("SPOTIFY VOLUME ON", "Dial controls Spotify  ·  click again to go back", AppAccent);
+        else _hud.ShowMessage("SPOTIFY VOLUME OFF", "Dial back to normal", AppAccent);
     }
 
     private void OnHoldChanged(bool held)
@@ -823,6 +841,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         HudOverlay.Theme = theme;
         HudOverlay.GameAccent = game;
         HudOverlay.ChatAccent = chat;
+        HudOverlay.TrayGame = game == theme.DefaultGame ? HudTheme.Dark.DefaultGame : game;
+        HudOverlay.TrayChat = chat == theme.DefaultChat ? HudTheme.Dark.DefaultChat : chat;
     }
 
     // ---- Status ---------------------------------------------------------------------

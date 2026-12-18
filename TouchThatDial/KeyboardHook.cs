@@ -17,6 +17,8 @@ internal enum DialAction
     MediaBack,
     AppUp,
     AppDown,
+    SpotifyUp,
+    SpotifyDown,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -54,6 +56,7 @@ internal sealed class KeyboardHook : IDisposable
     private IntPtr _hook;
     private Action<string?, bool>? _learn;
     private int _holdVk = -1;
+    private bool _spotifyOn;
 
     // Mode picker state. A press shorter than this counts as a tap (the D100H sends its keys as instant taps).
     private const uint PickerTapMs = 300;
@@ -76,6 +79,9 @@ internal sealed class KeyboardHook : IDisposable
 
     /// <summary>True while a HoldForMaster button is held down.</summary>
     public bool HoldingMaster => _holdVk != -1;
+
+    /// <summary>True while Spotify volume is switched on by a ToggleSpotify button.</summary>
+    public bool SpotifyOn => _spotifyOn;
 
     public DialMode EffectiveMode => HoldingMaster ? DialMode.Master : Mode;
 
@@ -146,6 +152,9 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Raised when a HoldForMaster button goes down (true) or up (false).</summary>
     public event Action<bool>? HoldChanged;
 
+    /// <summary>Raised when a ToggleSpotify button switches Spotify volume on (true) or off (false).</summary>
+    public event Action<bool>? SpotifyHoldChanged;
+
     /// <summary>Raised while a ModePicker button is in use (open, dial turns, confirm).</summary>
     public event Action<PickerSignal>? PickerInput;
 
@@ -194,6 +203,7 @@ internal sealed class KeyboardHook : IDisposable
         _swallowedDown.Clear();
         _modDown.Clear();
         _holdVk = -1;
+        _spotifyOn = false;
         _chordIndex = -1;
         ClosePicker();
     }
@@ -325,6 +335,12 @@ internal sealed class KeyboardHook : IDisposable
                     _holdVk = vk;
                     _ui.Post(_ => HoldChanged?.Invoke(true), null);
                 }
+                else if (binding.Action == ButtonAction.ToggleSpotify)
+                {
+                    _spotifyOn = !_spotifyOn;
+                    bool on = _spotifyOn;
+                    _ui.Post(_ => SpotifyHoldChanged?.Invoke(on), null);
+                }
                 else if (binding.Action == ButtonAction.ModePicker)
                 {
                     if (_pickerOpen)
@@ -359,6 +375,14 @@ internal sealed class KeyboardHook : IDisposable
                     if (vk == VK_VOLUME_MUTE) ConfirmPicker();
                     else Signal(vk == VK_VOLUME_UP ? PickerSignal.Next : PickerSignal.Previous);
                 }
+                return (IntPtr)1;
+            }
+
+            // Spotify volume switched on: turning changes Spotify's volume, in every mode except Mic and App Volume
+            // (those keep the dial). The wheel press is swallowed meanwhile.
+            if (_spotifyOn && EffectiveMode is not (DialMode.Mic or DialMode.App))
+            {
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
                 return (IntPtr)1;
             }
 

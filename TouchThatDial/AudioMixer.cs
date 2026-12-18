@@ -190,6 +190,12 @@ internal sealed class AudioMixer : IDisposable
     {
         string name = MediaScrub.ForegroundProcessName();
         if (name.Length == 0) return null;
+        return AdjustApp(name, deltaPercent);
+    }
+
+    /// <summary>Changes the volume of every audio session belonging to the named process (e.g. "Spotify").</summary>
+    public AppVolumeResult AdjustApp(string name, int deltaPercent)
+    {
         if (Environment.TickCount64 - _lastRefresh > 500) RefreshSessions();
 
         var matches = _sessions

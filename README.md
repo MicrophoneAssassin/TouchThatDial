@@ -66,6 +66,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
+| Spotify Volume (click on / off) | Click once: the dial changes Spotify's volume (ChatMix, Master and Media modes; not Mic or App Volume). Click again to go back |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the wheel) to apply. It also applies itself after 5 idle seconds. **Ctrl+Y** (the D100H's Redo button) is assigned to this by default on a fresh config |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%. **Ctrl+V** (the D100H's top-left side button) is assigned to this by default on a fresh config |
@@ -138,7 +139,7 @@ trailing commas are allowed.
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
   "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
     { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true },
-    { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ModePicker | TogglePause | ResetBalance
+    { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ToggleSpotify | ModePicker | TogglePause | ResetBalance
   ],
   "ChordBindings": [              // two-button combos, e.g. { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }
   ],
