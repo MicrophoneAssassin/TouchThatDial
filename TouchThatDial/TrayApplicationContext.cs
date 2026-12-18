@@ -19,6 +19,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _bypassItem;
     private readonly ToolStripMenuItem _gameSourceItem;
     private readonly ToolStripMenuItem _startupItem;
+    private readonly ToolStripMenuItem _startMenuItem;
     private readonly Dictionary<DialMode, ToolStripMenuItem> _modeItems = new();
     private readonly ToolStripMenuItem _buttonsItem;
     private readonly System.Windows.Forms.Timer _pollTimer;
@@ -76,6 +77,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _gameSourceItem = new ToolStripMenuItem("Game Source");
         _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        _startMenuItem = new ToolStripMenuItem("Show in Start Menu", null, (_, _) => ToggleStartMenu());
         var settingsItem = new ToolStripMenuItem("Settings…", null, (_, _) => OpenSettings());
         var editItem = new ToolStripMenuItem("Edit Config…", null, (_, _) => OpenConfig());
         var reloadItem = new ToolStripMenuItem("Reload Config", null, (_, _) => ReloadConfig());
@@ -102,6 +104,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _gameSourceItem,
             new ToolStripSeparator(),
             _startupItem,
+            _startMenuItem,
             settingsItem,
             editItem,
             reloadItem,
@@ -126,6 +129,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionEnding += OnSessionEnding;
         StartupRegistration.RefreshPathIfEnabled();
+        StartMenuShortcut.RefreshPathIfEnabled();
 
         if (configError is not null)
             Notify($"config.json could not be read, using defaults.\n{configError}", ToolTipIcon.Warning);
@@ -579,6 +583,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         UpdateIndicators();
         try { _startupItem.Checked = StartupRegistration.IsEnabled(); }
         catch (Exception ex) { Log.Write("Reading startup entry failed", ex); }
+        try { _startMenuItem.Checked = StartMenuShortcut.Exists(); }
+        catch (Exception ex) { Log.Write("Reading Start menu shortcut failed", ex); }
         RebuildGameSourceMenu();
         RebuildButtonsMenu();
     }
@@ -631,6 +637,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             Log.Write("Changing startup entry failed", ex);
             Notify($"Could not change the startup setting: {ex.Message}", ToolTipIcon.Error);
+        }
+    }
+
+    private void ToggleStartMenu()
+    {
+        try
+        {
+            bool enable = !StartMenuShortcut.Exists();
+            StartMenuShortcut.SetEnabled(enable);
+            _startMenuItem.Checked = enable;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Changing Start menu shortcut failed", ex);
+            Notify($"Could not change the Start menu shortcut: {ex.Message}", ToolTipIcon.Error);
         }
     }
 
