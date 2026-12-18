@@ -134,7 +134,8 @@ from Start.
 **Settings…** in the tray menu opens a window (with a live preview of the HUD) where you can:
 
 - pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Minimal, Neon, Synthwave,
-  Retro LCD, Terminal, Frosted Glass) and a HUD shape;
+  Retro LCD, Terminal, Frosted Glass), a HUD shape, and how see-through the HUD panel is (opacity,
+  20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, and which modes it steps through;
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
@@ -155,6 +156,7 @@ trailing commas are allowed.
   "ChatColor": "#7B2FBE",          // ChatMix Chat color
   "Theme": "Dark",                 // Dark | Light | High Contrast | Minimal | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass
   "Shape": "Theme",                // HUD outline: Theme | Pill | Rounded | Square | Cut
+  "HudOpacity": 90,                // HUD panel opacity in percent (20-100)
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
