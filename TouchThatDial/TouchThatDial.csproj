@@ -11,7 +11,7 @@
     <RootNamespace>TouchThatDial</RootNamespace>
     <Product>Touch That Dial</Product>
     <AssemblyTitle>Touch That Dial - ChatMix for any volume knob</AssemblyTitle>
-    <Version>0.0.2</Version>
+    <Version>0.0.3</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
