@@ -39,7 +39,7 @@ Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
 Done when: scrubbing works in both YouTube and VLC on hardware.
 
 ## Phase 3: Per-app volume
-Status: not started
+Status: implemented, compiles; awaiting hardware test
 Model: Opus 5.5 (Core Audio session/COM edge cases, multiple sessions per process)
 
 - Enumerate audio sessions via `AudioMixer.cs` (likely reuses what ChatMix does).

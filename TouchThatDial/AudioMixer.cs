@@ -6,6 +6,9 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace TouchThatDial;
 
+/// <summary>Result of an App Volume turn. Level is -1 when the app has no audio session.</summary>
+internal readonly record struct AppVolumeResult(string App, int Level);
+
 internal enum Bucket
 {
     None,
@@ -160,6 +163,40 @@ internal sealed class AudioMixer : IDisposable
         {
             return -1;
         }
+    }
+
+    /// <summary>
+    /// Changes the volume of the foreground app's audio session(s). Matches by process name, because apps like
+    /// Chrome play audio from a helper process rather than the one that owns the window. All matching sessions
+    /// are moved to the same new level. Returns null when the foreground app has no audio session.
+    /// </summary>
+    public AppVolumeResult? AdjustForegroundApp(int deltaPercent)
+    {
+        string name = MediaScrub.ForegroundProcessName();
+        if (name.Length == 0) return null;
+        if (Environment.TickCount64 - _lastRefresh > 500) RefreshSessions();
+
+        var matches = _sessions
+            .Where(s => !s.IsSystemSounds && s.ProcessId != 0 && string.Equals(s.ProcessName, name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 0) return new AppVolumeResult(name, -1);
+
+        float current = 0f;
+        foreach (var s in matches)
+        {
+            try { current = Math.Max(current, s.Control.SimpleAudioVolume.Volume); }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidComObjectException) { }
+        }
+        float level = Math.Clamp(current + deltaPercent / 100f, 0f, 1f);
+        bool any = false;
+        foreach (var s in matches)
+        {
+            if (!TrySetVolume(s, level)) continue;
+            any = true;
+            try { if (deltaPercent > 0 && s.Control.SimpleAudioVolume.Mute) s.Control.SimpleAudioVolume.Mute = false; }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidComObjectException) { }
+        }
+        return new AppVolumeResult(name, any ? (int)Math.Round(level * 100) : -1);
     }
 
     /// <summary>Puts every session we changed back to 100%.</summary>

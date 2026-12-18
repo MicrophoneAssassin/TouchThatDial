@@ -170,6 +170,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 string seek = MediaScrub.Seek(fwd);
                 if (_config.ShowHud) _hud.ShowMessage("SCRUB", seek, MediaAccent);
                 break;
+            case DialAction.AppUp:
+            case DialAction.AppDown:
+                int appDelta = action == DialAction.AppUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
+                AppVolumeResult? app = null;
+                try { app = _mixer.AdjustForegroundApp(appDelta); }
+                catch (Exception ex) { Log.Write("App volume change failed", ex); }
+                if (!_config.ShowHud) break;
+                if (app is null) _hud.ShowMessage("APP VOLUME", "No foreground app", AlertAccent);
+                else if (app.Value.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.Value.App} isn't playing audio", AlertAccent);
+                else _hud.ShowMessage("APP VOLUME", $"{app.Value.App}  ·  {app.Value.Level}%", MasterAccent);
+                break;
             case DialAction.MicUp:
             case DialAction.MicDown:
                 int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
@@ -349,6 +360,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (mode == DialMode.Media)
         {
             _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player{CyclePosition(mode)}", MediaAccent);
+            return;
+        }
+        if (mode == DialMode.App)
+        {
+            _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{CyclePosition(mode)}", MasterAccent);
             return;
         }
         if (mode == DialMode.Mic)
@@ -769,9 +785,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         bool master = _hook.EffectiveMode == DialMode.Master;
         bool mic = _hook.EffectiveMode == DialMode.Mic;
         bool media = _hook.EffectiveMode == DialMode.Media;
+        bool appMode = _hook.EffectiveMode == DialMode.App;
         if (mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
         _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
             : media ? "Media Scrub mode"
+            : appMode ? "App Volume mode"
             : mic ? $"Mic volume: {(_micLevel >= 0 ? _micLevel + "%" : "n/a")} — Mic Volume mode"
             : master ? $"Balance: {balance} — Master Volume mode"
             : $"Balance: {balance}";
@@ -783,13 +801,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         string tip = _bypassed
             ? $"Touch That Dial — paused\n{balance}"
             : media ? "Touch That Dial — Media Scrub mode"
+            : appMode ? "Touch That Dial — App Volume mode"
             : mic ? $"Touch That Dial — Mic Volume mode\n{(_micLevel >= 0 ? _micLevel + "%" : "n/a")}"
             : master ? $"Touch That Dial — Master Volume mode\n{balance}"
             : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var old = _icon;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media);
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode);
         _tray.Icon = _icon;
         old?.Dispose();
     }

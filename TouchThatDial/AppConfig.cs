@@ -14,6 +14,8 @@ public enum DialMode
     Mic,
     /// <summary>Scrub the foreground video / music player (YouTube, VLC).</summary>
     Media,
+    /// <summary>Volume of the foreground app only (its Windows Volume Mixer slider).</summary>
+    App,
 }
 
 internal static class DialModes
@@ -26,6 +28,7 @@ internal static class DialModes
         DialMode.Master => "Master Volume",
         DialMode.Mic => "Mic Volume",
         DialMode.Media => "Media Scrub",
+        DialMode.App => "App Volume",
         _ => mode.ToString(),
     };
 }

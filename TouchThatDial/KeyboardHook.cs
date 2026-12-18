@@ -15,6 +15,8 @@ internal enum DialAction
     MicDown,
     MediaForward,
     MediaBack,
+    AppUp,
+    AppDown,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -371,6 +373,13 @@ internal sealed class KeyboardHook : IDisposable
             {
                 // Turning seeks; the wheel press (Mute) was already handled by the cycle check above.
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
+                return (IntPtr)1;
+            }
+
+            if (EffectiveMode == DialMode.App)
+            {
+                // App Volume mode: turning scales the foreground app; the wheel press (Mute) is swallowed.
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.AppUp : DialAction.AppDown);
                 return (IntPtr)1;
             }
 
