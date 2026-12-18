@@ -95,8 +95,25 @@ public sealed class ButtonBinding
 /// <summary>User-editable settings, stored in %APPDATA%\TouchThatDial\config.json.</summary>
 public sealed class AppConfig
 {
-    /// <summary>Balance change per dial detent (1-50).</summary>
+    /// <summary>Balance change per dial detent (1-50). Used only when DetentsToFull is not set.</summary>
     public int Step { get; set; } = 5;
+
+    /// <summary>
+    /// Dial detents from center to 100% Game or 100% Chat (1-200). Set it from Settings… → Measure.
+    /// null = use Step instead.
+    /// </summary>
+    public int? DetentsToFull { get; set; }
+
+    /// <summary>ChatMix colors as #RRGGBB: the Game side and the Chat side of the HUD and tray icon.</summary>
+    public string GameColor { get; set; } = DefaultGameColor;
+    public string ChatColor { get; set; } = DefaultChatColor;
+
+    public const string DefaultGameColor = "#FF8C42";
+    public const string DefaultChatColor = "#6370FF";
+
+    /// <summary>Balance change per detent, possibly fractional (e.g. 100 / 30 detents = 3.33).</summary>
+    [JsonIgnore]
+    public double StepSize => DetentsToFull is int d ? 100.0 / d : Step;
 
     /// <summary>Flip the dial direction (Volume Up shifts toward Game instead of Chat).</summary>
     public bool InvertDirection { get; set; }
@@ -163,6 +180,9 @@ public sealed class AppConfig
     public void Normalize()
     {
         Step = Math.Clamp(Step, 1, 50);
+        if (DetentsToFull is int detents) DetentsToFull = Math.Clamp(detents, 1, 200);
+        GameColor = ColorText.Format(ColorText.Parse(GameColor, DefaultGameColor));
+        ChatColor = ColorText.Format(ColorText.Parse(ChatColor, DefaultChatColor));
         MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
         HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
         HudFadeMs = Math.Clamp(HudFadeMs, 0, 2_000);
@@ -195,6 +215,29 @@ public sealed class AppConfig
 public sealed class AppState
 {
     public int Balance { get; set; }
+}
+
+/// <summary>Reads and writes #RRGGBB colors.</summary>
+internal static class ColorText
+{
+    public static Color Parse(string? text, string fallback)
+    {
+        if (TryParse(text, out Color color)) return color;
+        TryParse(fallback, out color);
+        return color;
+    }
+
+    public static bool TryParse(string? text, out Color color)
+    {
+        color = Color.White;
+        text = text?.Trim().TrimStart('#');
+        if (text is null || text.Length != 6 || !int.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out int rgb))
+            return false;
+        color = Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+        return true;
+    }
+
+    public static string Format(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 }
 
 internal static class ProcessNames

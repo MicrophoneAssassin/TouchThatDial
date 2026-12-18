@@ -31,6 +31,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private Icon? _icon;
     private bool _bypassed;
     private bool _shutDown;
+    private double _exactBalance; // balance with the fraction kept, for steps like 100 / 30 detents
+    private SettingsForm? _settingsForm;
 
     public TrayApplicationContext()
     {
@@ -73,6 +75,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _gameSourceItem = new ToolStripMenuItem("Game Source");
         _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        var settingsItem = new ToolStripMenuItem("Settings…", null, (_, _) => OpenSettings());
         var editItem = new ToolStripMenuItem("Edit Config…", null, (_, _) => OpenConfig());
         var reloadItem = new ToolStripMenuItem("Reload Config", null, (_, _) => ReloadConfig());
         var logKeysItem = new ToolStripMenuItem("Log Keys (Diagnostics)") { CheckOnClick = true };
@@ -98,6 +101,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _gameSourceItem,
             new ToolStripSeparator(),
             _startupItem,
+            settingsItem,
             editItem,
             reloadItem,
             diagnosticsItem,
@@ -138,15 +142,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void OnDialAction(DialAction action)
     {
         if (_shutDown || _bypassed) return;
-        int step = _config.InvertDirection ? -_config.Step : _config.Step;
+        double step = _config.InvertDirection ? -_config.StepSize : _config.StepSize;
 
         switch (action)
         {
             case DialAction.TowardGame:
-                SetBalance(_mixer.Balance - step);
-                break;
             case DialAction.TowardChat:
-                SetBalance(_mixer.Balance + step);
+                // Keep the fraction between detents, unless the balance was changed some other way.
+                if (RoundBalance(_exactBalance) != _mixer.Balance) _exactBalance = _mixer.Balance;
+                _exactBalance = Math.Clamp(_exactBalance + (action == DialAction.TowardChat ? step : -step), ChatMix.Min, ChatMix.Max);
+                SetBalance(RoundBalance(_exactBalance));
                 break;
             case DialAction.Reset:
                 SetBalance(0);
@@ -160,6 +165,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 break;
         }
     }
+
+    private static int RoundBalance(double balance) => (int)Math.Round(balance, MidpointRounding.AwayFromZero);
 
     private void SetBalance(int balance)
     {
@@ -508,6 +515,29 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private void OpenSettings()
+    {
+        if (_settingsForm is { IsDisposed: false })
+        {
+            _settingsForm.Activate();
+            return;
+        }
+        CancelPicker();
+        _settingsForm = new SettingsForm(_config, _hook, result =>
+        {
+            UpdateConfigOnDisk(config =>
+            {
+                config.GameColor = ColorText.Format(result.GameColor);
+                config.ChatColor = ColorText.Format(result.ChatColor);
+                config.DetentsToFull = result.DetentsToFull;
+            });
+            ShowBalanceHud(force: true);
+        });
+        _settingsForm.FormClosed += (_, _) => _settingsForm = null;
+        _settingsForm.Show();
+        _settingsForm.Activate();
+    }
+
     private void OpenConfig()
     {
         if (!File.Exists(ConfigStore.ConfigPath))
@@ -563,6 +593,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (invalid.Count > 0 && showHotkeyErrors)
             Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
 
+        HudOverlay.GameAccent = ColorText.Parse(_config.GameColor, AppConfig.DefaultGameColor);
+        HudOverlay.ChatAccent = ColorText.Parse(_config.ChatColor, AppConfig.DefaultChatColor);
         _hud.HoldMs = _config.HudTimeoutMs;
         _hud.FadeMs = _config.HudFadeMs;
         _hud.BottomOffset = _config.HudBottomOffset;
@@ -662,6 +694,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pollTimer.Stop();
         _learnTimeout.Stop();
 
+        _settingsForm?.Close();
         _hook.Dispose();   // UnhookWindowsHookEx
         _hotKey.Dispose(); // UnregisterHotKey
 

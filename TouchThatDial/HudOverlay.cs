@@ -12,8 +12,12 @@ namespace TouchThatDial;
 /// </summary>
 internal sealed class HudOverlay : Form
 {
-    public static readonly Color GameAccent = Color.FromArgb(255, 255, 140, 66);
-    public static readonly Color ChatAccent = Color.FromArgb(255, 99, 112, 255);
+    /// <summary>Set from config (GameColor / ChatColor). Only touched on the UI thread.</summary>
+    public static Color GameAccent { get; set; } = ColorText.Parse(AppConfig.DefaultGameColor, AppConfig.DefaultGameColor);
+    public static Color ChatAccent { get; set; } = ColorText.Parse(AppConfig.DefaultChatColor, AppConfig.DefaultChatColor);
+
+    public const int LogicalHudWidth = LogicalWidth;
+    public const int LogicalHudHeight = LogicalHeight;
 
     private const int LogicalWidth = 460;
     private const int LogicalHeight = 64;
@@ -80,8 +84,7 @@ internal sealed class HudOverlay : Form
 
     public void ShowBalance(int balance)
     {
-        var (game, chat) = ChatMix.Volumes(balance);
-        Render((g, s, size) => DrawBalance(g, s, size, balance, game, chat));
+        Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent));
     }
 
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
@@ -203,8 +206,10 @@ internal sealed class HudOverlay : Form
         g.DrawPath(border, path);
     }
 
-    private static void DrawBalance(Graphics g, float s, Size size, int balance, float game, float chat)
+    /// <summary>Draws the ChatMix pill. Also used by the Settings window's preview.</summary>
+    internal static void DrawBalance(Graphics g, float s, Size size, int balance, Color gameAccent, Color chatAccent)
     {
+        var (game, chat) = ChatMix.Volumes(balance);
         DrawPill(g, s, size);
 
         float w = size.Width, h = size.Height;
@@ -214,8 +219,8 @@ internal sealed class HudOverlay : Form
         using var labelFont = new Font("Segoe UI", 10.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
         using var valueFont = new Font("Segoe UI", 19f * s, FontStyle.Bold, GraphicsUnit.Pixel);
 
-        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", game, GameAccent, StringAlignment.Near, labelFont, valueFont, s);
-        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", chat, ChatAccent, StringAlignment.Far, labelFont, valueFont, s);
+        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", game, gameAccent, StringAlignment.Near, labelFont, valueFont, s);
+        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", chat, chatAccent, StringAlignment.Far, labelFont, valueFont, s);
 
         // Track
         float left = pad + sideWidth + 14 * s;
@@ -228,7 +233,7 @@ internal sealed class HudOverlay : Form
         using (var track = new Pen(Color.FromArgb(60, 255, 255, 255), 6 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawLine(track, left, cy, right, cy);
 
-        Color accent = balance < 0 ? GameAccent : balance > 0 ? ChatAccent : Color.White;
+        Color accent = balance < 0 ? gameAccent : balance > 0 ? chatAccent : Color.White;
         if (balance != 0)
         {
             using var fillPen = new Pen(accent, 6 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };

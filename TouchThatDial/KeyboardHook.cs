@@ -112,6 +112,14 @@ internal sealed class KeyboardHook : IDisposable
 
     public bool IsLearning => _learn is not null;
 
+    /// <summary>
+    /// Settings → Measure: every dial key is swallowed and reported through MeasureInput instead
+    /// (+1 turn up, -1 turn down, 0 wheel press), whatever the mode, and even while paused.
+    /// </summary>
+    public bool Measuring { get; set; }
+
+    public event Action<int>? MeasureInput;
+
     public void Install()
     {
         if (_hook != IntPtr.Zero) return;
@@ -194,6 +202,17 @@ internal sealed class KeyboardHook : IDisposable
             _swallowedDown.Add(vk);
             string? spec = vk == VK_ESCAPE ? null : KeySpec.Format(KeySpec.HeldModifiers(), (Keys)vk);
             _ui.Post(_ => learn(spec, injected), null);
+            return (IntPtr)1;
+        }
+
+        // Settings → Measure: count the dial's detents and let nothing else see them.
+        if (Measuring && KeySpec.IsVolumeKey(vk))
+        {
+            if (keyDown)
+            {
+                int signal = vk == VK_VOLUME_UP ? 1 : vk == VK_VOLUME_DOWN ? -1 : 0;
+                _ui.Post(_ => MeasureInput?.Invoke(signal), null);
+            }
             return (IntPtr)1;
         }
 

@@ -88,13 +88,21 @@ startup entry the next time it runs.
 
 ## Configuration
 
-Settings are in `%APPDATA%\TouchThatDial\config.json`. The app creates the file on first run. Open it
+**Settings…** in the tray menu opens a window where you can pick the Game and Chat colors (with a
+live preview of the HUD) and set how far the dial turns to reach 100% Game or 100% Chat. Type the
+number of detents, or click **Measure with the Dial** and turn the dial across the range you want;
+press the wheel or click **Done** to stop counting. The dial changes no volume while measuring.
+
+Everything is stored in `%APPDATA%\TouchThatDial\config.json`. The app creates the file on first run. Open it
 from **Edit Config…** in the tray menu and apply your edits with **Reload Config**. Comments and
 trailing commas are allowed.
 
 ```jsonc
 {
-  "Step": 5,                       // balance change per detent (1-50)
+  "Step": 5,                       // balance change per detent (1-50), used when DetentsToFull is null
+  "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
+  "GameColor": "#FF8C42",          // ChatMix Game color (HUD and tray icon)
+  "ChatColor": "#6370FF",          // ChatMix Chat color
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
