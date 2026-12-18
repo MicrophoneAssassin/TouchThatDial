@@ -187,7 +187,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (!_config.ShowHud) break;
                 if (app is null) _hud.ShowMessage("APP VOLUME", "No foreground app", AlertAccent);
                 else if (app.Value.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.Value.App} isn't playing audio", AlertAccent);
-                else _hud.ShowMessage("APP VOLUME", $"{app.Value.App}  ·  {app.Value.Level}%", MasterAccent);
+                else _hud.ShowMessage("APP VOLUME", $"{app.Value.App}  ·  {app.Value.Level}%", AppAccent);
                 break;
             case DialAction.MicUp:
             case DialAction.MicDown:
@@ -231,6 +231,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private static Color MediaAccent => HudOverlay.GameAccent;
     private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
+    private static Color AppAccent => HudOverlay.Theme.AppAccent;
     private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
 
     private void OnButtonPressed(ButtonAction action)
@@ -377,7 +378,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         if (mode == DialMode.App)
         {
-            _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{CyclePosition(mode)}", MasterAccent);
+            _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{CyclePosition(mode)}", AppAccent);
             return;
         }
         if (mode == DialMode.Mic)

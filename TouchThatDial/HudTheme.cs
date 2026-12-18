@@ -60,6 +60,8 @@ internal sealed record HudTheme
     public required Color Neutral { get; init; }
     /// <summary>HUD title accents: Master Volume / button assigned, paused / errors, resumed.</summary>
     public required Color MasterAccent { get; init; }
+    /// <summary>App Volume mode (HUD title and tray knob), so it doesn't look like Master Volume.</summary>
+    public required Color AppAccent { get; init; }
     public required Color AlertAccent { get; init; }
     public required Color ActiveAccent { get; init; }
     /// <summary>
@@ -137,6 +139,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(215, 255, 255, 255),
         Neutral = Color.White,
         MasterAccent = DarkMaster,
+        AppAccent = Color.FromArgb(255, 255, 176, 64),
         AlertAccent = Color.FromArgb(255, 240, 90, 90),
         ActiveAccent = Color.FromArgb(255, 110, 220, 140),
         DefaultGame = ColorText.Parse(AppConfig.DefaultGameColor, AppConfig.DefaultGameColor),
@@ -163,6 +166,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(255, 60, 60, 68),
         Neutral = Color.FromArgb(255, 31, 31, 36),
         MasterAccent = Color.FromArgb(255, 10, 127, 85),
+        AppAccent = Color.FromArgb(255, 168, 84, 0),
         AlertAccent = Color.FromArgb(255, 198, 40, 40),
         ActiveAccent = Color.FromArgb(255, 46, 125, 50),
         DefaultGame = Color.FromArgb(255, 0, 121, 124),   // #00797C
@@ -189,6 +193,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(255, 255, 255, 255),
         Neutral = Color.White,
         MasterAccent = Color.FromArgb(255, 0, 255, 128),
+        AppAccent = Color.FromArgb(255, 255, 200, 0),
         AlertAccent = Color.FromArgb(255, 255, 96, 96),
         ActiveAccent = Color.FromArgb(255, 140, 255, 140),
         DefaultGame = Color.FromArgb(255, 0, 229, 232),   // #00E5E8
@@ -215,6 +220,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(200, 255, 255, 255),
         Neutral = Color.FromArgb(255, 230, 230, 235),
         MasterAccent = DarkMaster,
+        AppAccent = Color.FromArgb(255, 255, 176, 64),
         AlertAccent = Color.FromArgb(255, 255, 128, 128),
         ActiveAccent = Color.FromArgb(255, 110, 220, 140),
         DefaultGame = Color.FromArgb(255, 0, 191, 194),   // #00BFC2
@@ -248,6 +254,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(255, 150, 245, 255),
         Neutral = NeonCyan,
         MasterAccent = NeonGreen,
+        AppAccent = Color.FromArgb(255, 255, 145, 0),
         AlertAccent = Color.FromArgb(255, 255, 60, 110),
         ActiveAccent = NeonGreen,
         DefaultGame = NeonCyan,                           // #00F0FF
@@ -282,6 +289,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(235, 255, 225, 250),
         Neutral = Color.White,
         MasterAccent = Color.FromArgb(255, 54, 249, 246),
+        AppAccent = Color.FromArgb(255, 255, 122, 69),
         AlertAccent = Color.FromArgb(255, 255, 150, 150),
         ActiveAccent = Color.FromArgb(255, 255, 214, 10),
         DefaultGame = Color.FromArgb(255, 255, 214, 10),  // #FFD60A
@@ -314,6 +322,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(255, 40, 50, 24),
         Neutral = LcdInk,
         MasterAccent = Color.FromArgb(255, 18, 72, 28),
+        AppAccent = Color.FromArgb(255, 110, 58, 8),
         AlertAccent = Color.FromArgb(255, 128, 20, 16),
         ActiveAccent = Color.FromArgb(255, 18, 72, 28),
         DefaultGame = Color.FromArgb(255, 16, 64, 74),    // #10404A
@@ -346,6 +355,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(230, 51, 255, 102),
         Neutral = Phosphor,
         MasterAccent = Color.FromArgb(255, 110, 255, 255),
+        AppAccent = Color.FromArgb(255, 255, 110, 255),
         AlertAccent = Color.FromArgb(255, 255, 90, 90),
         ActiveAccent = Phosphor,
         DefaultGame = Phosphor,                           // #33FF66
@@ -380,6 +390,7 @@ internal sealed record HudTheme
         DetailText = Color.FromArgb(255, 55, 55, 66),
         Neutral = Color.FromArgb(255, 40, 40, 48),
         MasterAccent = Color.FromArgb(255, 10, 120, 80),
+        AppAccent = Color.FromArgb(255, 168, 84, 0),
         AlertAccent = Color.FromArgb(255, 190, 36, 36),
         ActiveAccent = Color.FromArgb(255, 40, 118, 46),
         DefaultGame = Color.FromArgb(255, 0, 112, 115),   // #007073

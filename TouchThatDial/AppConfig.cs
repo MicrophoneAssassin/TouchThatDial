@@ -135,7 +135,7 @@ public sealed class AppConfig
     public const string DefaultChatColor = "#7B2FBE";
 
     /// <summary>
-    /// Look of the HUD and tray icon: Dark, Light, High Contrast or Minimal. Unknown = Dark.
+    /// Look of the HUD and tray icon: any HudTheme name (Dark, Light, High Contrast, Neon, …). Unknown = Dark.
     /// While GameColor / ChatColor are still the defaults above, the theme picks its own matching pair.
     /// </summary>
     public string Theme { get; set; } = HudTheme.Dark.Name;

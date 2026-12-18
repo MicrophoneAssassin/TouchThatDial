@@ -64,9 +64,9 @@ Model: Sonnet 5.5 (settings UI plus config plumbing)
 Done when: toggling modes in Settings changes what the switcher offers (the picker keeps every mode), and the setting persists across restarts.
 
 ## Phase 5: Polish and release
-Status: not started
+Status: done (hardware-tested 2026-12-18); v0.0.4 built, release pending
 Model: Haiku 5.5 or Sonnet 5.5 (checklist work, README, release)
 
-- Confirm every mode has a tray icon and HUD theme entry.
+- Confirm every mode has a tray icon and HUD theme entry. (All did, but App Volume reused Master's colors; it now has its own `AppAccent` per theme.)
 - Full hardware pass on all modes and the switcher.
 - Update README, commit, and cut a release (see memory: repo-and-release).

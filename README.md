@@ -19,19 +19,35 @@ the `-standalone` exe needs nothing.
 
 | Input                         | Action                                                       |
 |-------------------------------|--------------------------------------------------------------|
-| Turn left (Volume Down)       | Balance toward **Game** (Chat gets quieter)                  |
-| Turn right (Volume Up)        | Balance toward **Chat** (Game gets quieter)                  |
-| Press the wheel (Mute)        | Cycle dial modes (ChatMix → Master Volume → …); see `WheelPress` |
-| Dial buttons (once assigned)  | Switch between **ChatMix** and **Master Volume** mode, hold for master, or pause |
+| Turn the dial                 | Whatever the current mode does (see **Dial modes** below)    |
+| Press the wheel (Mute)        | Cycle to the next dial mode; see `WheelPress`                |
+| Dial buttons (once assigned)  | Cycle modes, open the Mode Picker, jump to a mode, hold for master, or pause |
 | **Ctrl + Alt + M**            | Pause / resume the hook (the keys control Windows again)    |
 | Left-click tray icon          | Show the HUD with the current balance                        |
 
-In **Master Volume** mode turning the dial controls Windows volume, as if the app weren't running.
-Pressing the wheel always cycles to the next mode, so it can always get you back to ChatMix. To reset
-the balance to center, use **Reset to Center** in the tray menu or assign the **Reset to Center**
-action to a dial button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the wheel
-resets to center in ChatMix and mutes in Master Volume. You can also switch modes from **Dial Mode** in the tray menu. The tray knob turns green in
-Master Volume mode.
+## Dial modes
+
+| Mode              | Turning the dial…                                                         | Tray knob |
+|-------------------|---------------------------------------------------------------------------|-----------|
+| **ChatMix**       | Left moves the balance toward **Game** (Chat gets quieter), right toward **Chat** (Game gets quieter) | Pointer shows the balance, in the Game or Chat color |
+| **Master Volume** | Changes Windows volume, as if the app weren't running (see `MasterVolumeMethod`) | Master color (green in Dark), pointer follows the level |
+| **Mic Volume**    | Changes the default microphone's level                                    | Chat color, pointer follows the level |
+| **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
+| **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
+
+**Media Scrub** picks how to seek from the foreground app:
+
+- **Browsers** (YouTube): Left / Right (5 s), J / L (10 s) when you turn quickly. The player needs focus.
+- **VLC**: Shift + Left / Right (short jump), Alt + Left / Right (medium jump) when you turn quickly.
+- **Anything else**, e.g. Spotify: seeks through the Windows media session (the one the volume
+  flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.
+
+Pressing the wheel always cycles to the next mode, so it can always get you back to ChatMix. Which
+modes the wheel and **Cycle Dial Mode** buttons step through is set in **Settings… → Dial modes**;
+the Mode Picker and **Dial Mode** in the tray menu always list every mode. To reset the balance to
+center, use **Reset to Center** in the tray menu or assign the **Reset to Center** action to a dial
+button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the wheel resets to center
+in ChatMix and mutes in Master Volume.
 
 ## Assigning the dial's buttons
 
@@ -85,14 +101,20 @@ Add `--self-contained true` instead if you want an exe that runs without any run
 (about 150 MB).
 
 Then turn on **Start with Windows** from the tray menu. If you move the exe later, it updates its
-startup entry the next time it runs.
+startup entry the next time it runs. **Show in Start Menu** adds a shortcut so you can launch it
+from Start.
 
 ## Configuration
 
-**Settings…** in the tray menu opens a window where you can pick the Game and Chat colors (with a
-live preview of the HUD) and set how far the dial turns to reach 100% Game or 100% Chat. Type the
-number of detents, or click **Measure with the Dial** and turn the dial across the range you want;
-press the wheel or click **Done** to stop counting. The dial changes no volume while measuring.
+**Settings…** in the tray menu opens a window (with a live preview of the HUD) where you can:
+
+- pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Minimal, Neon, Synthwave,
+  Retro LCD, Terminal, Frosted Glass) and a HUD shape;
+- choose which modes the mode switcher steps through;
+- pick the ChatMix Game and Chat colors (these win over the theme's own pair);
+- set how far the dial turns to reach 100% Game or 100% Chat. Type the number of detents, or click
+  **Measure with the Dial** and turn the dial across the range you want; press the wheel or click
+  **Done** to stop counting. The dial changes no volume while measuring.
 
 Everything is stored in `%APPDATA%\TouchThatDial\config.json`. The app creates the file on first run. Open it
 from **Edit Config…** in the tray menu and apply your edits with **Reload Config**. Comments and
@@ -104,6 +126,8 @@ trailing commas are allowed.
   "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
   "GameColor": "#00A5A8",          // ChatMix Game color (HUD and tray icon)
   "ChatColor": "#7B2FBE",          // ChatMix Chat color
+  "Theme": "Dark",                 // Dark | Light | High Contrast | Minimal | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass
+  "Shape": "Theme",                // HUD outline: Theme | Pill | Rounded | Square | Cut
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
@@ -116,7 +140,7 @@ trailing commas are allowed.
   ],
   "ChordWindowMs": 400,            // both buttons must go down within this many ms (50-2000)
   "DialShortcutMaxGapMs": 35,      // a Ctrl+key whose key follows Ctrl within this many ms counts as the dial's side button, not your keyboard (0-200)
-  "CycleModes": null,              // modes CycleMode steps through, e.g. ["ChatMix", "Master"]; null = all modes
+  "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App; null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute)
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume

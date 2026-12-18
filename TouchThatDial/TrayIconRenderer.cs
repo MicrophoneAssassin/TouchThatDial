@@ -26,7 +26,7 @@ internal static class TrayIconRenderer
             Color ringColor = bypassed ? theme.IconRingBypassed
                 : mic ? HudOverlay.ChatAccent
                 : mediaMode ? HudOverlay.GameAccent
-                : appMode ? theme.MasterAccent
+                : appMode ? theme.AppAccent
                 : masterMode ? theme.IconRingMaster
                 : theme.IconRing;
             using (var ring = new Pen(ringColor, 2.5f))
@@ -42,7 +42,7 @@ internal static class TrayIconRenderer
             Color pointer = bypassed ? theme.IconPointerBypassed
                 : mic ? HudOverlay.ChatAccent
                 : mediaMode ? HudOverlay.GameAccent
-                : appMode ? theme.MasterAccent
+                : appMode ? theme.AppAccent
                 : masterMode ? theme.IconPointerMaster
                 : balance < 0 ? HudOverlay.GameAccent
                 : balance > 0 ? HudOverlay.ChatAccent
