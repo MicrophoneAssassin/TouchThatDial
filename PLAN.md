@@ -70,3 +70,33 @@ Model: Haiku 5.5 or Sonnet 5.5 (checklist work, README, release)
 - Confirm every mode has a tray icon and HUD theme entry. (All did, but App Volume reused Master's colors; it now has its own `AppAccent` per theme.)
 - Full hardware pass on all modes and the switcher.
 - Update README, commit, and cut a release (see memory: repo-and-release).
+
+## Phase 6: OBS Volume mode
+Status: not started (design saved; no code written yet)
+Model: Sonnet 5.5
+
+Dial controls the volume of one OBS audio input through obs-websocket v5 (built into OBS 28+, default `ws://localhost:4455`). No new NuGet package: use `System.Net.WebSockets.ClientWebSocket` and `System.Text.Json`.
+
+Design decisions:
+- New `DialMode.Obs` ("OBS Volume"), added at the end of the enum so `CycleModes == null` picks it up automatically.
+- New `ObsClient.cs`: minimal v5 client. Hello (op 0) → Identify (op 1, `rpcVersion` 1, `eventSubscriptions` 0). Auth when Hello has `authentication`: `secret = base64(sha256(password + salt))`, `auth = base64(sha256(secret + challenge))`. Requests are op 6 with a `requestId`; responses are op 7, matched through a `ConcurrentDictionary<string, TaskCompletionSource<JsonElement>>`. 3 s connect and request timeouts. Reconnect lazily on the next dial turn.
+- New `ObsVolume.cs`: accumulates pending dial deltas (`Interlocked`) and runs one background worker, so fast turns never overlap. The result is posted back to the UI thread for the HUD.
+  - Requests: `GetSpecialInputs` (default source = `mic1`, falling back to `desktop1`), `GetInputList` (for the tray menu), `GetInputVolume`, `SetInputVolume` with `inputVolumeMul`.
+  - Percent mapping: `percent = cbrt(mul) * 100`, clamped 0-100, and `mul = (percent/100)^3`. Step = `MasterVolumeStep`.
+  - Cache the level for about 2 s after our own set, otherwise re-read it so changes made in OBS are respected.
+- Config (hand-edited in `config.json` first; Settings UI later if wanted): `ObsHost` ("localhost"), `ObsPort` (4455), `ObsPassword` (""), `ObsInput` (null = default source). The password is stored in plain text in config.json; mention that in the README.
+- Wiring, mirroring App Volume:
+  - `DialAction.ObsUp/ObsDown`
+  - the `KeyboardHook` block (wheel press stays "cycle mode")
+  - `OnDialAction` case
+  - `AnnounceMode`
+  - `UpdateIndicators` (status text and tooltip)
+  - `TrayIconRenderer` (level knob like Master/App, fixed soft-blue accent `ObsAccent`)
+  - `PickerOrder` needs no change
+  - dispose `ObsVolume` in `Shutdown`
+- Tray: "OBS Source" submenu built from a cached input list (refreshed on connect and on entering the mode). The first entry is "Default (Mic/Aux)", and picking one calls `UpdateConfigOnDisk`.
+- HUD messages: "OBS VOLUME  ·  <input>  ·  NN%"; errors in `AlertAccent` ("OBS isn't running", "Wrong OBS password", "Input not found").
+
+Later ideas (not in scope): OBS scene switching mode, record/stream and mute buttons, a Settings UI group for host/port/password.
+
+Done when: with OBS running (WebSocket server enabled), turning the dial in OBS Volume mode moves the chosen input's fader, the HUD names it, and OBS closed or a wrong password gives a clear HUD message instead of a crash.
