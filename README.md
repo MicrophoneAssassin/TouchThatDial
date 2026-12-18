@@ -9,6 +9,17 @@ keys (a keyboard knob, a USB volume dial, a Ulanzi D100H in standalone mode) int
 ChatMix** crossfader. It uses the per-app volume sliders of Windows itself (WASAPI sessions), so no
 virtual audio devices or drivers are needed.
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/hud.png" alt="The ChatMix HUD: Game 100%, Chat 62%" width="420">
+  <img src="assets/screenshots/mode-picker.png" alt="The dial mode picker" width="300">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/settings-appearance.png" alt="Settings window with nine HUD themes" width="560">
+</p>
+
 ## Download
 
 Get the latest exe from [Releases](https://github.com/MicrophoneAssassin/TouchThatDial/releases/latest):
