@@ -71,6 +71,9 @@ Available actions:
 | Reset to Center                 | ChatMix balance back to 100% / 100%. **Ctrl+V** (the D100H's top-left side button) is assigned to this by default on a fresh config |
 | Reset to Center (2 buttons)     | **Dial Buttons → Assign: Reset to Center (2 buttons)…**, then press the two buttons in turn. Pressing both within `ChordWindowMs` (400 ms) resets the balance. Both buttons are swallowed while the combo exists, so use two buttons you don't need on their own. Exception: a button that also has its own assignment (e.g. Ctrl+Y as Mode Picker) keeps it, and only counts toward the combo when pressed second |
 
+**Dial Buttons → Restore Default Buttons** puts the assignments back to a fresh config's (Ctrl+Y →
+Mode Picker, Ctrl+V → Reset to Center) and removes any 2-button combo.
+
 The app swallows assigned keys so they don't also reach the game. Windows marks the D100H's keys as
 *injected*, so buttons you assign this way are saved as **dial only** (`"DialOnly": true`). They
 only react to the dial, which means you can put a mode switch on a side button that sends Ctrl+C,

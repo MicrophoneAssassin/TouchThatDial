@@ -440,6 +440,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Assign: Reset to Center (2 buttons)…", null,
             (_, _) => BeginLearn(ButtonAction.ResetBalance, chord: true)));
         _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
+        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Restore Default Buttons", null, (_, _) => RestoreDefaultBindings()));
         _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings())
         {
             Enabled = _config.ButtonBindings.Count > 0 || _config.ChordBindings.Count > 0,
@@ -543,6 +544,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
             config.ChordBindings.Clear();
         });
         if (_hook.Mode != DialMode.ChatMix) SetMode(DialMode.ChatMix, announce: true);
+    }
+
+    /// <summary>Puts the button assignments back to a fresh config's (Ctrl+Y = Mode Picker, Ctrl+V = Reset) and drops combos.</summary>
+    private void RestoreDefaultBindings()
+    {
+        var defaults = new AppConfig();
+        UpdateConfigOnDisk(config =>
+        {
+            config.ButtonBindings = defaults.ButtonBindings;
+            config.ChordBindings = defaults.ChordBindings;
+        });
+        string list = string.Join(",  ", defaults.ButtonBindings.Select(b => $"{b.Key} → {ButtonBinding.Describe(b.Action)}"));
+        _hud.ShowMessage("DEFAULT BUTTONS RESTORED", list, MasterAccent);
     }
 
     /// <summary>Re-reads config.json (so hand edits are kept), changes it, saves it and applies it.</summary>
