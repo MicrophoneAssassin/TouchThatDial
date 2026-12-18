@@ -164,6 +164,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (level >= 0 && _config.ShowHud)
                     _hud.ShowMessage("MASTER VOLUME", $"{level}%", MasterAccent);
                 break;
+            case DialAction.MediaForward:
+            case DialAction.MediaBack:
+                bool fwd = (action == DialAction.MediaForward) != _config.InvertDirection;
+                string seek = MediaScrub.Seek(fwd);
+                if (_config.ShowHud) _hud.ShowMessage("SCRUB", seek, MediaAccent);
+                break;
+            case DialAction.MediaPlayPause:
+                MediaScrub.PlayPause();
+                if (_config.ShowHud) _hud.ShowMessage("PLAY / PAUSE", "sent to player", MediaAccent);
+                break;
             case DialAction.MicUp:
             case DialAction.MicDown:
                 int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
@@ -202,6 +212,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     // ---- Modes & dial buttons ------------------------------------------------------
 
     private int _micLevel = -1;
+    private static Color MediaAccent => HudOverlay.GameAccent;
     private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
     private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
@@ -337,6 +348,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (mode == DialMode.ChatMix)
         {
             ShowBalanceHud(force: false);
+            return;
+        }
+        if (mode == DialMode.Media)
+        {
+            string press = _config.MediaPressPlayPause ? "press = play/pause" : "press = next mode";
+            _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player ({press}){CyclePosition(mode)}", MediaAccent);
             return;
         }
         if (mode == DialMode.Mic)
@@ -667,6 +684,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool ApplySettings(bool showHotkeyErrors)
     {
         _hook.MasterMethod = _config.MasterVolumeMethod;
+        _hook.MediaPressPlayPause = _config.MediaPressPlayPause;
         _hook.ShiftForMaster = _config.ShiftForMasterVolume;
         _hook.WheelPress = _config.WheelPress;
 
@@ -743,8 +761,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         string balance = ChatMix.Describe(_mixer.Balance);
         bool master = _hook.EffectiveMode == DialMode.Master;
         bool mic = _hook.EffectiveMode == DialMode.Mic;
+        bool media = _hook.EffectiveMode == DialMode.Media;
         if (mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
         _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
+            : media ? "Media Scrub mode"
             : mic ? $"Mic volume: {(_micLevel >= 0 ? _micLevel + "%" : "n/a")} — Mic Volume mode"
             : master ? $"Balance: {balance} — Master Volume mode"
             : $"Balance: {balance}";
@@ -755,13 +775,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         string source = _config.GameProcess ?? "Auto";
         string tip = _bypassed
             ? $"Touch That Dial — paused\n{balance}"
+            : media ? "Touch That Dial — Media Scrub mode"
             : mic ? $"Touch That Dial — Mic Volume mode\n{(_micLevel >= 0 ? _micLevel + "%" : "n/a")}"
             : master ? $"Touch That Dial — Master Volume mode\n{balance}"
             : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var old = _icon;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1);
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media);
         _tray.Icon = _icon;
         old?.Dispose();
     }

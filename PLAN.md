@@ -24,7 +24,7 @@ Model: Sonnet 5.5 (small, mirrors existing output-volume code)
 Done when: turning the dial changes the system default mic level, HUD reflects it, and it appears in the Mode Picker.
 
 ## Phase 2: Media control (scrub)
-Status: not started
+Status: implemented, compiles; awaiting hardware test (VLC step sizes unverified)
 Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
 
 - Dial turn scrubs backward/forward in the foreground player. Targets: **YouTube (in browser) and VLC**.
