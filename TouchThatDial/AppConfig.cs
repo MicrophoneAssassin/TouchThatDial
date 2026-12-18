@@ -75,6 +75,8 @@ public enum WheelPressAction
     CycleMode,
     /// <summary>ChatMix: reset the balance to center. Master Volume: mute, handled by Windows.</summary>
     ResetBalance,
+    /// <summary>Leave the Mute key to Windows in every mode (for keyboards with a separate mute key).</summary>
+    PassThrough,
 }
 
 /// <summary>A key sent by one of the dial's buttons, e.g. { "Key": "F13", "Action": "CycleMode" }.</summary>
@@ -121,6 +123,13 @@ public sealed class ChordBinding
 /// <summary>User-editable settings, stored in %APPDATA%\TouchThatDial\config.json.</summary>
 public sealed class AppConfig
 {
+    /// <summary>
+    /// Written by 0.0.9 and later. A config.json without it predates the generic defaults, so settings missing
+    /// from it are filled in with the D100H ones it used to get (see ConfigStore.ParseConfig).
+    /// </summary>
+    public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public const int CurrentConfigVersion = 1;
+
     /// <summary>Balance change per dial detent (1-50). Used only when DetentsToFull is not set.</summary>
     public int Step { get; set; } = 5;
 
@@ -175,14 +184,31 @@ public sealed class AppConfig
     /// <summary>Global hotkey that toggles Pause / Bypass Hook. Empty disables it.</summary>
     public string BypassHotkey { get; set; } = "Ctrl+Alt+M";
 
-    /// <summary>Dial buttons and what they do. Assign them from the tray menu (Dial Buttons → Assign…).</summary>
-    public List<ButtonBinding> ButtonBindings { get; set; } = new()
+    /// <summary>
+    /// Buttons and what they do. Assign them from the tray menu (Dial Buttons → Assign…). Empty by default: even a
+    /// dial-only Ctrl+V would catch the Ctrl+V that clipboard and password managers inject.
+    /// </summary>
+    public List<ButtonBinding> ButtonBindings { get; set; } = new();
+
+    /// <summary>The button assignments of the Ulanzi D100H preset.</summary>
+    public static List<ButtonBinding> D100HButtons() => new()
     {
         // The D100H's Redo button (Ctrl+Y): hold it and turn the dial to pick a mode.
         new ButtonBinding { Key = "Ctrl+Y", Action = ButtonAction.ModePicker, DialOnly = true },
         // The D100H's top-left side button (Ctrl+V): ChatMix balance back to center.
         new ButtonBinding { Key = "Ctrl+V", Action = ButtonAction.ResetBalance, DialOnly = true },
     };
+
+    /// <summary>DialShortcutMaxGapMs in the Ulanzi D100H preset.</summary>
+    public const int D100HShortcutGapMs = 35;
+
+    /// <summary>Sets up the D100H's side buttons, replacing every button assignment and combo.</summary>
+    public void ApplyD100HPreset()
+    {
+        ButtonBindings = D100HButtons();
+        ChordBindings = new();
+        if (DialShortcutMaxGapMs == 0) DialShortcutMaxGapMs = D100HShortcutGapMs;
+    }
 
     /// <summary>Two-button combos (Dial Buttons → Assign: Reset to Center (2 buttons)…).</summary>
     public List<ChordBinding> ChordBindings { get; set; } = new();
@@ -192,9 +218,10 @@ public sealed class AppConfig
 
     /// <summary>
     /// A Ctrl/Alt/Shift/Win shortcut counts as coming from the dial (not the keyboard) when its key follows the
-    /// modifier within this many ms. The D100H's side buttons do it in ~16 ms; people take far longer (0-200).
+    /// modifier within this many ms (0-200). 0 (the default) = off; the D100H preset uses 35, because its side
+    /// buttons take ~16 ms and people take far longer.
     /// </summary>
-    public int DialShortcutMaxGapMs { get; set; } = 35;
+    public int DialShortcutMaxGapMs { get; set; }
 
     /// <summary>
     /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added
@@ -205,7 +232,7 @@ public sealed class AppConfig
     /// <summary>Also treat Shift + turn as Master Volume (off by default; the dial buttons replace it).</summary>
     public bool ShiftForMasterVolume { get; set; }
 
-    /// <summary>What pressing the wheel does: CycleMode (default) or ResetBalance.</summary>
+    /// <summary>What pressing the knob (Mute) does: CycleMode (default), ResetBalance or PassThrough.</summary>
     public WheelPressAction WheelPress { get; set; } = WheelPressAction.CycleMode;
 
     /// <summary>PassThrough (Windows does it, with its flyout) or Direct (this app does it, with its HUD).</summary>
@@ -330,6 +357,30 @@ internal static class ConfigStore
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>True when this run created config.json.</summary>
+    public static bool IsFirstRun { get; private set; }
+
+    internal static AppConfig ParseConfig(string json)
+    {
+        var config = JsonSerializer.Deserialize<AppConfig>(json, Options) ?? new AppConfig();
+
+        var documentOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+        using var document = JsonDocument.Parse(json, documentOptions);
+        if (document.RootElement.ValueKind == JsonValueKind.Object)
+        {
+            var present = document.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!present.Contains(nameof(AppConfig.ConfigVersion)))
+            {
+                // Written before the defaults became generic: keep the D100H defaults for whatever it leaves out.
+                if (!present.Contains(nameof(AppConfig.ButtonBindings))) config.ButtonBindings = AppConfig.D100HButtons();
+                if (!present.Contains(nameof(AppConfig.DialShortcutMaxGapMs))) config.DialShortcutMaxGapMs = AppConfig.D100HShortcutGapMs;
+            }
+        }
+        config.ConfigVersion = AppConfig.CurrentConfigVersion;
+        config.Normalize();
+        return config;
+    }
+
     /// <summary>Loads config.json, creating it with defaults on first run. Returns null (and an error) if it is invalid.</summary>
     public static AppConfig? LoadConfig(out string? error)
     {
@@ -339,15 +390,14 @@ internal static class ConfigStore
             Directory.CreateDirectory(Folder);
             if (!File.Exists(ConfigPath))
             {
+                IsFirstRun = true;
                 var defaults = new AppConfig();
                 defaults.Normalize();
                 SaveConfig(defaults);
                 return defaults;
             }
 
-            var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Options) ?? new AppConfig();
-            config.Normalize();
-            return config;
+            return ParseConfig(File.ReadAllText(ConfigPath));
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {

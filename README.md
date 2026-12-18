@@ -5,7 +5,7 @@
 # Touch That Dial
 
 A tiny Windows 11 tray app that turns any knob that sends the media **Volume Up / Volume Down / Mute**
-keys (e.g. a Ulanzi D100H in standalone mode) into a SteelSeries Arctis-style **Game / Chat
+keys (a keyboard knob, a USB volume dial, a Ulanzi D100H in standalone mode) into a SteelSeries Arctis-style **Game / Chat
 ChatMix** crossfader. It uses the per-app volume sliders of Windows itself (WASAPI sessions), so no
 virtual audio devices or drivers are needed.
 
@@ -15,12 +15,27 @@ Get the latest exe from [Releases](https://github.com/MicrophoneAssassin/TouchTh
 `TouchThatDial-<version>-win-x64.exe` needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0);
 the `-standalone` exe needs nothing.
 
+## First run
+
+The app asks what sends your volume keys:
+
+- **A volume knob or dial**: pressing the knob (Mute) switches modes.
+- **Volume keys on a keyboard**: Mute keeps muting Windows. Switch modes from the tray menu, or assign a spare key.
+- **A Ulanzi D100H**: like a knob, plus its side buttons (see **Ulanzi D100H** below).
+
+You can change all of this later in **Settings…**. If you're updating from an earlier version, your settings stay
+as they are and you won't be asked.
+
+The app can't tell a knob from a keyboard's own volume keys, so both control it. A knob that only
+changes the volume through its own software, or is its own sound card, may not send these keys at all;
+**Diagnostics → Log Keys** in the tray menu shows whether it does.
+
 ## Controls
 
 | Input                         | Action                                                       |
 |-------------------------------|--------------------------------------------------------------|
 | Turn the dial                 | Whatever the current mode does (see **Dial modes** below)    |
-| Press the wheel (Mute)        | Cycle to the next dial mode; see `WheelPress`                |
+| Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress` |
 | Dial buttons (once assigned)  | Cycle modes, open the Mode Picker, jump to a mode, hold for master, or pause |
 | **Ctrl + Alt + M**            | Pause / resume the hook (the keys control Windows again)    |
 | Left-click tray icon          | Show the HUD with the current balance                        |
@@ -42,21 +57,21 @@ the `-standalone` exe needs nothing.
 - **Anything else**, e.g. Spotify: seeks through the Windows media session (the one the volume
   flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.
 
-Pressing the wheel always cycles to the next mode, so it can always get you back to ChatMix. Which
-modes the wheel and **Cycle Dial Mode** buttons step through is set in **Settings… → Dial modes**;
+By default, pressing the knob always cycles to the next mode, so it can always get you back to ChatMix. Which
+modes the knob press and **Cycle Dial Mode** buttons step through is set in **Settings… → Dial modes**;
 the Mode Picker and **Dial Mode** in the tray menu always list every mode. To reset the balance to
 center, use **Reset to Center** in the tray menu or assign the **Reset to Center** action to a dial
-button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the wheel resets to center
-in ChatMix and mutes in Master Volume.
+button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the knob press resets to center
+in ChatMix and mutes in Master Volume. `"PassThrough"` leaves Mute to Windows in every mode. You can also pick
+these in **Settings… → Dial modes**.
 
-## Assigning the dial's buttons
+## Assigning buttons
 
-The app can't know ahead of time which keys the D100H's buttons send in standalone mode, so you
-assign them by pressing them:
+Nothing is assigned on a fresh config. You assign extra keys and buttons by pressing them:
 
 1. Right-click the tray icon → **Dial Buttons** → pick an action, e.g.
    **Assign: Cycle Dial Mode…**
-2. The HUD says *Press a button on the dial*. Press the button (Esc cancels).
+2. The HUD says *Press a key or button*. Press it (Esc cancels).
 3. The HUD confirms, e.g. `F13 → Cycle Dial Mode`.
 
 Available actions:
@@ -67,19 +82,25 @@ Available actions:
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
 | Spotify Volume (click on / off) | Click once: the dial changes Spotify's volume (ChatMix, Master and Media modes; not Mic or App Volume). Click again to go back |
-| Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the wheel) to apply. It also applies itself after 5 idle seconds. **Ctrl+Y** (the D100H's Redo button) is assigned to this by default on a fresh config |
+| Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the knob) to apply. It also applies itself after 5 idle seconds. The D100H preset assigns **Ctrl+Y** (its Redo button) to this |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
-| Reset to Center                 | ChatMix balance back to 100% / 100%. **Ctrl+V** (the D100H's top-left side button) is assigned to this by default on a fresh config |
+| Reset to Center                 | ChatMix balance back to 100% / 100%. The D100H preset assigns **Ctrl+V** (its top-left side button) to this |
 | Reset to Center (2 buttons)     | **Dial Buttons → Assign: Reset to Center (2 buttons)…**, then press the two buttons in turn. Pressing both within `ChordWindowMs` (400 ms) resets the balance. Both buttons are swallowed while the combo exists, so use two buttons you don't need on their own. Exception: a button that also has its own assignment (e.g. Ctrl+Y as Mode Picker) keeps it, and only counts toward the combo when pressed second |
 
-**Dial Buttons → Restore Default Buttons** puts the assignments back to a fresh config's (Ctrl+Y →
-Mode Picker, Ctrl+V → Reset to Center) and removes any 2-button combo.
+### Ulanzi D100H
 
-The app swallows assigned keys so they don't also reach the game. Windows marks the D100H's keys as
-*injected*, so buttons you assign this way are saved as **dial only** (`"DialOnly": true`). They
-only react to the dial, which means you can put a mode switch on a side button that sends Ctrl+C,
+**Dial Buttons → Use Ulanzi D100H Preset** (or **Settings… → Buttons → Use D100H Preset**) assigns Ctrl+Y →
+Mode Picker and Ctrl+V → Reset to Center, and removes any other assignments and combos. It also turns on
+`DialShortcutMaxGapMs`: the side buttons send Ctrl+C / V / Y / Z just like a keyboard does, only faster, and that's
+how the app tells them apart. It's off by default because a macro key on another device can be just as fast.
+
+The app swallows assigned keys so they don't also reach the game. Buttons it recognizes as coming from a
+dial (Windows marks their keys as *injected*, or the D100H option above is on) are saved as **dial only**
+(`"DialOnly": true`). They only react to the dial, which means you can put a mode switch on a side button that sends Ctrl+C,
 and Ctrl+C on your keyboard still copies. One exception: other software that injects the same
-shortcut (AutoHotkey scripts, remote desktop, password-manager auto-type) would also trigger it. If the HUD says *No button
+shortcut (AutoHotkey scripts, remote desktop, clipboard and password managers) would also trigger it. A key on
+an ordinary keyboard works too, but Ctrl / Alt / Win shortcuts are refused, because assigning one would break it
+everywhere. If the HUD says *No button
 detected* after 10 seconds, that button doesn't send anything Windows can see without Ulanzi Studio.
 Media keys like Play/Pause and combos like `Ctrl+Shift+F1` work.
 
@@ -114,10 +135,11 @@ from Start.
 
 - pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Minimal, Neon, Synthwave,
   Retro LCD, Terminal, Frosted Glass) and a HUD shape;
-- choose which modes the mode switcher steps through;
+- choose what pressing the knob does, and which modes it steps through;
+- assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - set how far the dial turns to reach 100% Game or 100% Chat. Type the number of detents, or click
-  **Measure with the Dial** and turn the dial across the range you want; press the wheel or click
+  **Measure with the Dial** and turn the dial across the range you want; press the knob or click
   **Done** to stop counting. The dial changes no volume while measuring.
 
 Everything is stored in `%APPDATA%\TouchThatDial\config.json`. The app creates the file on first run. Open it
@@ -126,6 +148,7 @@ trailing commas are allowed.
 
 ```jsonc
 {
+  "ConfigVersion": 1,              // written by the app; leave it alone
   "Step": 5,                       // balance change per detent (1-50), used when DetentsToFull is null
   "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
   "GameColor": "#00A5A8",          // ChatMix Game color (HUD and tray icon)
@@ -137,17 +160,17 @@ trailing commas are allowed.
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
   "GameProcess": null,             // null = "All Other Apps (Auto)", or e.g. "cs2"
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
-  "ButtonBindings": [              // filled in by Dial Buttons → Assign…, or edit by hand
+  "ButtonBindings": [              // empty by default; these two are the D100H preset. Use Dial Buttons → Assign…, or edit by hand
     { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true },
     { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ToggleSpotify | ModePicker | TogglePause | ResetBalance
   ],
   "ChordBindings": [              // two-button combos, e.g. { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }
   ],
   "ChordWindowMs": 400,            // both buttons must go down within this many ms (50-2000)
-  "DialShortcutMaxGapMs": 35,      // a Ctrl+key whose key follows Ctrl within this many ms counts as the dial's side button, not your keyboard (0-200)
+  "DialShortcutMaxGapMs": 0,       // a Ctrl+key whose key follows Ctrl within this many ms counts as the dial's side button, not your keyboard (0-200); 0 = off, D100H preset = 35
   "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App; null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
-  "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute)
+  "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume
   "MasterVolumeStep": 2,           // used when MasterVolumeMethod = Direct
   "ShowHud": true,

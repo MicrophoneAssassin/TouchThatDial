@@ -21,11 +21,14 @@ internal sealed class HudOverlay : Form
     public static Color TrayGame { get; set; } = GameAccent;
     public static Color TrayChat { get; set; } = ChatAccent;
 
-    public const int LogicalHudWidth = LogicalWidth;
-    public const int LogicalHudHeight = LogicalHeight;
+    /// <summary>Size of the ChatMix HUD and the mode / status notifications, so switching modes doesn't change it.</summary>
+    public const int LogicalHudWidth = 480;
+    public const int LogicalHudHeight = 84;
 
-    private const int LogicalWidth = 460;
-    private const int LogicalHeight = 64;
+    /// <summary>How much larger the ChatMix text and track are drawn than their base sizes, to fill the HUD.</summary>
+    public const float BalanceZoom = 1.2f;
+
+    private const int ListWidth = 460;
     private const int FadeIntervalMs = 15;
 
     private readonly System.Windows.Forms.Timer _holdTimer = new();
@@ -89,15 +92,12 @@ internal sealed class HudOverlay : Form
 
     public void ShowBalance(int balance)
     {
-        Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent, Theme));
+        Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent, Theme, BalanceZoom));
     }
 
-    /// <summary>Mode / status notification: larger than the ChatMix pill, matching the picker's text size.</summary>
-    private const int MessageWidth = 560;
-    private const int MessageHeight = 88;
-
+    /// <summary>Mode / status notification.</summary>
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
-        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs, MessageHeight, MessageWidth);
+        Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
 
     /// <summary>Most rows the list HUD shows at once; longer lists scroll to keep the selection visible.</summary>
     public const int PickerVisibleRows = 5;
@@ -108,13 +108,13 @@ internal sealed class HudOverlay : Form
     {
         int rows = Math.Min(items.Count, PickerVisibleRows);
         int logicalHeight = 66 + rows * ListRowHeight;
-        Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme), holdMs, logicalHeight);
+        Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme), holdMs, logicalHeight, ListWidth);
     }
 
     // ---- Rendering --------------------------------------------------------------
 
-    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHeight,
-        int logicalWidth = LogicalWidth)
+    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHudHeight,
+        int logicalWidth = LogicalHudWidth)
     {
         var screen = Screen.PrimaryScreen!.Bounds;
         float scale = GetPrimaryScale(screen);
@@ -223,8 +223,8 @@ internal sealed class HudOverlay : Form
     {
         float inset = 1 + theme.Margin * s;
         var r = new RectangleF(inset, inset, size.Width - 2 * inset, size.Height - 2 * inset);
-        // A full stadium only makes sense for the single-line HUD; tall panels (the list) get rounded corners.
-        if (theme.Shape == HudShape.Pill && r.Height > 80 * s) return RoundedRect(r, 22 * s);
+        // A full stadium only makes sense for the normal HUD; tall panels (the list) get rounded corners.
+        if (theme.Shape == HudShape.Pill && r.Height > 120 * s) return RoundedRect(r, 22 * s);
         return theme.Shape switch
         {
             HudShape.Rounded => RoundedRect(r, 14 * s),
@@ -299,11 +299,14 @@ internal sealed class HudOverlay : Form
     }
 
     /// <summary>Draws the ChatMix pill. Also used by the Settings window's preview.</summary>
+    /// <param name="zoom">Enlarges the text and track, but not the panel's outline.</param>
     internal static void DrawBalance(Graphics g, float s, Size size, int balance, Color gameAccent, Color chatAccent,
-        HudTheme theme)
+        HudTheme theme, float zoom = 1f)
     {
         var (game, chat) = ChatMix.Volumes(balance);
         DrawPill(g, s, size, theme);
+        float panelScale = s;
+        s *= zoom;
 
         float w = size.Width, h = size.Height;
         float pad = 30 * s;
@@ -327,7 +330,7 @@ internal sealed class HudOverlay : Form
         if (theme.TrackStyle == HudTrackStyle.Blocks)
         {
             DrawBlockTrack(g, s, left, right, cx, cy, thumbX, balance, accent, theme);
-            DrawScanlines(g, s, size, theme);
+            DrawScanlines(g, panelScale, size, theme);
             return;
         }
 
@@ -362,7 +365,7 @@ internal sealed class HudOverlay : Form
             g.DrawEllipse(ring, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
         }
 
-        DrawScanlines(g, s, size, theme);
+        DrawScanlines(g, panelScale, size, theme);
     }
 
     /// <summary>Segmented bar (LCD / terminal look): unlit segments, lit ones from center to the thumb.</summary>
@@ -412,13 +415,13 @@ internal sealed class HudOverlay : Form
     {
         DrawPill(g, s, size, theme);
         float h = size.Height, cy = h / 2f;
-        using var titleFont = new Font(theme.FontFamily, 16f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var detailFont = new Font(theme.FontFamily, 15f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var titleFont = new Font(theme.FontFamily, 15.75f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var detailFont = new Font(theme.FontFamily, 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
         using var titleBrush = new SolidBrush(accent);
         using var detailBrush = new SolidBrush(theme.DetailText);
-        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, cy - 27 * s, size.Width - 48 * s, 26 * s), format, s, theme);
-        g.DrawString(detail, detailFont, detailBrush, new RectangleF(24 * s, cy + 1 * s, size.Width - 48 * s, 26 * s), format);
+        DrawText(g, title, titleFont, titleBrush, new RectangleF(18 * s, cy - 25.5f * s, size.Width - 36 * s, 24 * s), format, s, theme);
+        g.DrawString(detail, detailFont, detailBrush, new RectangleF(18 * s, cy + 1.5f * s, size.Width - 36 * s, 22.5f * s), format);
         DrawScanlines(g, s, size, theme);
     }
 

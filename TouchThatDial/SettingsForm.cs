@@ -6,7 +6,8 @@ namespace TouchThatDial;
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
 /// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
-    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity);
+    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
+    WheelPressAction WheelPress, int ShortcutGapMs);
 
 /// <summary>
 /// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, colors, live preview),
@@ -28,7 +29,7 @@ internal sealed class SettingsForm : Form
 
     /// <summary>Logical (96 dpi) window size; OnLoad shrinks it on screens it wouldn't fit, and the pages scroll.</summary>
     private const int WindowWidth = 750;
-    private const int WindowHeight = 604;
+    private const int WindowHeight = 644;
     private const int TextWidth = 530;
 
     private readonly TableLayoutPanel _nav;
@@ -55,6 +56,9 @@ internal sealed class SettingsForm : Form
     private readonly Button _assignButton;
     private readonly Label _assignStatus;
     private bool _learning;
+    private readonly CheckBox _sideButtons;
+    private readonly int _savedGapMs;
+    private readonly ComboBox _wheelPress;
 
     private readonly NumericUpDown _detents;
     private readonly Label _perDetent;
@@ -182,9 +186,14 @@ internal sealed class SettingsForm : Form
             about.Margin = new Padding(20, 0, 3, 4);
             modeList.Controls.Add(about);
         }
-        AddPage("Dial modes", "Choose which modes the wheel press and Cycle Dial Mode buttons step through.",
+        _wheelPress = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Anchor = AnchorStyles.Left };
+        foreach (var press in WheelPresses) _wheelPress.Items.Add(DescribeWheelPress(press));
+        _wheelPress.SelectedIndex = Math.Max(0, Array.IndexOf(WheelPresses, config.WheelPress));
+        AddPage("Dial modes", "Choose what pressing the knob does, and which modes it steps through.",
+            Row(Caption("Knob press / Mute key"), _wheelPress),
+            Heading("Modes to step through"),
             modeList,
-            Hint("At least one mode stays on. The Mode Picker and the tray menu always list every mode."));
+            Hint("At least one mode stays on. Buttons set to Cycle Dial Mode use this list too. The Mode Picker and the tray menu always list every mode."));
 
         // ---- Dial buttons ----------------------------------------------------------------
         _buttons = config.ButtonBindings.Select(b => new ButtonBinding { Key = b.Key, Action = b.Action, DialOnly = b.DialOnly }).ToList();
@@ -196,13 +205,34 @@ internal sealed class SettingsForm : Form
         _assignButton = new Button { Text = "Press a button…", AutoSize = true };
         _assignButton.Click += (_, _) => { if (_learning) StopLearning("Cancelled."); else StartLearning(); };
         _assignStatus = new Label { AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(3, 6, 3, 0) };
-        AddPage("Buttons", "Choose what each button on the dial does.",
+        _savedGapMs = config.DialShortcutMaxGapMs;
+        _sideButtons = new CheckBox
+        {
+            Text = "Recognize the D100H's side buttons", AutoSize = true, Checked = _savedGapMs > 0, Margin = new Padding(3, 6, 3, 0),
+        };
+        var preset = new Button { Text = "Use D100H Preset", AutoSize = true };
+        preset.Click += (_, _) =>
+        {
+            if (_learning) StopLearning("");
+            _buttons.Clear();
+            _buttons.AddRange(AppConfig.D100HButtons());
+            _chords.Clear();
+            _sideButtons.Checked = true;
+            _assignStatus.Text = "D100H preset loaded. Click Save to keep it.";
+            RebuildButtonRows();
+        };
+        AddPage("Buttons", "Choose what extra keys and buttons do.",
             Heading("Assigned"),
             _buttonRows,
             Heading("Add a button"),
             Row(_assignAction, _assignButton),
-            Hint("Pick an action, click \"Press a button…\", then press the button on the dial."),
-            _assignStatus);
+            Hint("Pick an action, click \"Press a button…\", then press the key or button."),
+            _assignStatus,
+            Heading("Ulanzi D100H"),
+            Row(preset),
+            Hint("Replaces the assignments above with the D100H's side buttons."),
+            _sideButtons,
+            Hint("They send Ctrl+C, V, Y and Z like a keyboard, so they're told apart by speed. Leave this off for other devices."));
 
         // ---- Dial range ------------------------------------------------------------------
         _detents = new NumericUpDown { Minimum = 1, Maximum = 200, Width = 70, Anchor = AnchorStyles.Left };
@@ -318,7 +348,19 @@ internal sealed class SettingsForm : Form
         _ => "",
     };
 
+    private static readonly WheelPressAction[] WheelPresses = Enum.GetValues<WheelPressAction>();
+
+    private static string DescribeWheelPress(WheelPressAction press) => press switch
+    {
+        WheelPressAction.CycleMode => "Switches modes",
+        WheelPressAction.ResetBalance => "Resets ChatMix to center",
+        WheelPressAction.PassThrough => "Mutes Windows as usual",
+        _ => press.ToString(),
+    };
+
     // ---- Dial buttons ----------------------------------------------------------------------
+
+    private int ChosenGapMs => !_sideButtons.Checked ? 0 : _savedGapMs > 0 ? _savedGapMs : AppConfig.D100HShortcutGapMs;
 
     private static readonly ButtonAction[] AssignableActions =
         Enum.GetValues<ButtonAction>().Where(a => a != ButtonAction.ToggleMode).ToArray();
@@ -365,28 +407,35 @@ internal sealed class SettingsForm : Form
     {
         _learning = true;
         _assignButton.Text = "Cancel";
-        _assignStatus.Text = "Press the button on the dial now (Esc to cancel)…";
+        _assignStatus.Text = "Press the key or button now (Esc to cancel)…";
+        _hook.DialShortcutMaxGapMs = (uint)ChosenGapMs; // try the unsaved choice while assigning
         _hook.BeginLearn(OnLearned);
     }
 
     private void StopLearning(string status)
     {
-        if (_learning) _hook.CancelLearn();
-        _learning = false;
+        if (_learning) EndLearn();
         _assignButton.Text = "Press a button…";
         _assignStatus.Text = status;
+    }
+
+    private void EndLearn()
+    {
+        _hook.CancelLearn();
+        _hook.DialShortcutMaxGapMs = (uint)_savedGapMs;
+        _learning = false;
     }
 
     private void OnLearned(string? spec, bool dialOnly)
     {
         if (!_learning || IsDisposed) return;
-        _learning = false;
+        EndLearn();
         _assignButton.Text = "Press a button…";
         if (spec is null) { _assignStatus.Text = "Cancelled."; return; }
         if (!dialOnly && KeySpec.TryParse(spec, out uint mods, out _)
             && (mods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
         {
-            _assignStatus.Text = $"{spec} came from a keyboard, not the dial; assigning it would break it everywhere.";
+            _assignStatus.Text = $"{spec} is a keyboard shortcut; assigning it would break it everywhere. For a D100H side button, turn on the option below first.";
             return;
         }
         var action = AssignableActions[Math.Max(0, _assignAction.SelectedIndex)];
@@ -525,7 +574,7 @@ internal sealed class SettingsForm : Form
         string count = span == 0 ? "No turns counted yet."
             : _endToEnd.Checked ? $"Counted {span} detents end to end  →  {MeasuredDetents()} from center to 100%."
             : $"Counted {span} detents  →  {span} from center to 100%.";
-        _measureStatus.Text = $"{how} Press the wheel or click Done when you're there.\n{count}";
+        _measureStatus.Text = $"{how} Press the knob or click Done when you're there.\n{count}";
     }
 
     // ---- Save / close ----------------------------------------------------------------------
@@ -534,7 +583,8 @@ internal sealed class SettingsForm : Form
     {
         if (_measuring) FinishMeasuring(apply: true);
         StopLearning("");
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords, _opacity.Value));
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords, _opacity.Value,
+            WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs));
         Close();
     }
 
@@ -542,7 +592,7 @@ internal sealed class SettingsForm : Form
     {
         _hook.MeasureInput -= OnMeasureInput;
         _hook.Measuring = false;
-        if (_learning) { _hook.CancelLearn(); _learning = false; }
+        if (_learning) EndLearn();
         base.OnFormClosed(e);
     }
 
@@ -581,18 +631,21 @@ internal sealed class SettingsForm : Form
         public Color ChatColor { get; set; }
         public HudTheme Theme { get; set; } = HudTheme.Dark;
 
+        private const int LogicalPanelHeight = 88;
+        private const float HudScale = 0.98f; // leaves a margin around the HUD
+
         public PreviewPanel()
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            Size = new Size(TextWidth, HudOverlay.LogicalHudHeight + 20);
+            Size = new Size(TextWidth, LogicalPanelHeight);
             BackColor = Color.FromArgb(58, 62, 70);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            float s = Height / (HudOverlay.LogicalHudHeight + 20f); // the panel itself is dpi-scaled
+            float s = HudScale * Height / LogicalPanelHeight; // the panel itself is dpi-scaled
             var size = new Size((int)Math.Round(HudOverlay.LogicalHudWidth * s), (int)Math.Round(HudOverlay.LogicalHudHeight * s));
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -600,7 +653,7 @@ internal sealed class SettingsForm : Form
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             var state = g.Save();
             g.TranslateTransform((Width - size.Width) / 2f, (Height - size.Height) / 2f);
-            HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor, Theme);
+            HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor, Theme, HudOverlay.BalanceZoom);
             g.Restore(state);
         }
     }
@@ -638,6 +691,7 @@ internal sealed class SettingsForm : Form
     {
         private const int LogicalTileWidth = 172;
         private const float HudScale = 0.47f;
+        private const int HudLogicalHeight = 64;
         private const int HudLogicalWidth = 345; // narrower than the real HUD: shortens the track, keeps the text readable
 
         private HudShape _shape;
@@ -678,7 +732,7 @@ internal sealed class SettingsForm : Form
                 g.FillRectangle(backdrop, 0, 0, Width, Height - nameHeight);
 
             float s = HudScale * dpi;
-            var size = new Size((int)Math.Round(HudLogicalWidth * s), (int)Math.Round(HudOverlay.LogicalHudHeight * s));
+            var size = new Size((int)Math.Round(HudLogicalWidth * s), (int)Math.Round(HudLogicalHeight * s));
             var state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;

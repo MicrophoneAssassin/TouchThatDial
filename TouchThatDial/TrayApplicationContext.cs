@@ -135,6 +135,33 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         if (configError is not null)
             Notify($"config.json could not be read, using defaults.\n{configError}", ToolTipIcon.Warning);
+        else if (ConfigStore.IsFirstRun)
+            _ui.Post(_ => AskForDevice(), null); // once the message loop is running
+    }
+
+    private TaskDialogPage? _devicePage;
+
+    /// <summary>First run: asks what sends the volume keys. Closing it keeps the defaults (the knob choice).</summary>
+    private void AskForDevice()
+    {
+        if (_shutDown) return;
+        var knob = new TaskDialogCommandLinkButton("A volume knob or dial", "Pressing the knob switches what it controls.");
+        var keys = new TaskDialogCommandLinkButton("Volume keys on a keyboard", "The Mute key keeps muting Windows. Switch modes from the tray menu.");
+        var d100h = new TaskDialogCommandLinkButton("A Ulanzi D100H", "Like a knob, and also sets up its side buttons.");
+        _devicePage = new TaskDialogPage
+        {
+            Caption = "Touch That Dial",
+            Heading = "What will you use to control the volume?",
+            Text = "Your volume keys now balance game and chat audio. You can change this later in Settings.",
+            AllowCancel = true,
+            Buttons = { knob, keys, d100h },
+            DefaultButton = knob,
+        };
+        var choice = TaskDialog.ShowDialog(_devicePage, TaskDialogStartupLocation.CenterScreen);
+        _devicePage = null;
+        if (_shutDown) return;
+        if (choice == keys) UpdateConfigOnDisk(config => config.WheelPress = WheelPressAction.PassThrough);
+        else if (choice == d100h) UpdateConfigOnDisk(config => config.ApplyD100HPreset());
     }
 
     private static AppConfig DefaultConfig()
@@ -458,7 +485,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Assign: Reset to Center (2 buttons)…", null,
             (_, _) => BeginLearn(ButtonAction.ResetBalance, chord: true)));
         _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
-        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Restore Default Buttons", null, (_, _) => RestoreDefaultBindings()));
+        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Use Ulanzi D100H Preset (replaces all)", null, (_, _) => ApplyD100HPreset()));
         _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings())
         {
             Enabled = _config.ButtonBindings.Count > 0 || _config.ChordBindings.Count > 0,
@@ -475,7 +502,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _learnAction = action;
         _learnChord = chord;
         _chordFirst = null;
-        StartLearnPrompt(chord ? "PRESS THE FIRST BUTTON" : "PRESS A BUTTON ON THE DIAL",
+        StartLearnPrompt(chord ? "PRESS THE FIRST BUTTON" : "PRESS A KEY OR BUTTON",
             $"Assigning: {ButtonBinding.Describe(action)}{(chord ? " (2 buttons)" : "")}  ·  Esc to cancel");
     }
 
@@ -496,7 +523,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             _chordFirst = null;
             _hud.ShowMessage(timedOut ? "NO BUTTON DETECTED" : "CANCELLED",
-                timedOut ? "That button may not send a key Windows can see" : "No button was assigned",
+                timedOut ? "It may not send a key Windows can see" : "No button was assigned",
                 AlertAccent);
             return;
         }
@@ -507,13 +534,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
-        // A press that wasn't injected came from a real keyboard. Binding Ctrl/Alt/Win+key would swallow that
+        // Not recognized as coming from a dial, so it may be the keyboard. Binding Ctrl/Alt/Win+key would swallow that
         // shortcut in every app (e.g. Ctrl+V), so refuse it.
         if (!dialOnly && KeySpec.TryParse(spec, out uint learnedMods, out _)
             && (learnedMods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
         {
             _chordFirst = null;
-            _hud.ShowMessage("KEYBOARD SHORTCUT", $"{spec} came from a keyboard, not the dial; assigning it would break it everywhere", AlertAccent);
+            _hud.ShowMessage("KEYBOARD SHORTCUT", $"Assigning {spec} would break it everywhere  ·  D100H? Use its preset first", AlertAccent);
             return;
         }
 
@@ -564,17 +591,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_hook.Mode != DialMode.ChatMix) SetMode(DialMode.ChatMix, announce: true);
     }
 
-    /// <summary>Puts the button assignments back to a fresh config's (Ctrl+Y = Mode Picker, Ctrl+V = Reset) and drops combos.</summary>
-    private void RestoreDefaultBindings()
+    /// <summary>Assigns the D100H's side buttons (Ctrl+Y = Mode Picker, Ctrl+V = Reset), replacing everything else.</summary>
+    private void ApplyD100HPreset()
     {
-        var defaults = new AppConfig();
-        UpdateConfigOnDisk(config =>
-        {
-            config.ButtonBindings = defaults.ButtonBindings;
-            config.ChordBindings = defaults.ChordBindings;
-        });
-        string list = string.Join(",  ", defaults.ButtonBindings.Select(b => $"{b.Key} → {ButtonBinding.Describe(b.Action)}"));
-        _hud.ShowMessage("DEFAULT BUTTONS RESTORED", list, MasterAccent);
+        UpdateConfigOnDisk(config => config.ApplyD100HPreset());
+        string list = string.Join(",  ", _config.ButtonBindings.Select(b => $"{b.Key} → {ButtonBinding.Describe(b.Action)}"));
+        _hud.ShowMessage("D100H PRESET APPLIED", list, MasterAccent);
     }
 
     /// <summary>Re-reads config.json (so hand edits are kept), changes it, saves it and applies it.</summary>
@@ -714,6 +736,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.CycleModes = result.CycleModes;
                 config.ButtonBindings = result.Buttons;
                 config.ChordBindings = result.Chords;
+                config.WheelPress = result.WheelPress;
+                config.DialShortcutMaxGapMs = result.ShortcutGapMs;
             });
             // A mode just taken out of the switcher shouldn't stay active with no way to cycle back to it.
             if (!CycleOrder.Contains(_hook.Mode)) SetMode(CycleOrder[0], announce: true);
@@ -951,6 +975,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pollTimer.Stop();
         _learnTimeout.Stop();
 
+        _devicePage?.BoundDialog?.Close();
         _settingsForm?.Close();
         _hook.Dispose();   // UnhookWindowsHookEx
         _hotKey.Dispose(); // UnregisterHotKey

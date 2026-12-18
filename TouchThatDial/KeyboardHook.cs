@@ -105,9 +105,9 @@ internal sealed class KeyboardHook : IDisposable
     /// The D100H's side buttons send Ctrl+C/V/Y/Z as ordinary (non-injected) keystrokes with real scan codes, so
     /// they can't be told from the keyboard by flags. What does differ is timing: the device presses Ctrl and the
     /// letter within ~16 ms of each other, while a person holds the modifier noticeably longer first. A modified
-    /// key whose most recent modifier went down within this many ms counts as coming from the dial.
+    /// key whose most recent modifier went down within this many ms counts as coming from the dial. 0 = off.
     /// </summary>
-    public uint DialShortcutMaxGapMs { get; set; } = 35;
+    public uint DialShortcutMaxGapMs { get; set; }
 
     // Modifier keys currently held: vk → (time of the real press, time of the latest press or auto-repeat).
     private readonly Dictionary<int, (uint First, uint Last)> _modDown = new();
@@ -239,7 +239,7 @@ internal sealed class KeyboardHook : IDisposable
         // "From the dial": injected (the dial, wheel and top buttons), or a modified key whose modifier went down
         // only a moment earlier (the side buttons' Ctrl+C/V/Y/Z; a person's Ctrl+V has a much longer gap).
         uint? modGap = !isModifier && keyDown ? ModifierGap(data.time) : null;
-        bool fromDial = injected || modGap <= DialShortcutMaxGapMs;
+        bool fromDial = injected || (DialShortcutMaxGapMs > 0 && modGap <= DialShortcutMaxGapMs);
 
         if (LogKeys)
         {
@@ -372,11 +372,16 @@ internal sealed class KeyboardHook : IDisposable
             {
                 if (keyDown)
                 {
+                    _swallowedDown.Add(vk); // the release must not reach Windows once the picker has closed
                     if (vk == VK_VOLUME_MUTE) ConfirmPicker();
                     else Signal(vk == VK_VOLUME_UP ? PickerSignal.Next : PickerSignal.Previous);
                 }
                 return (IntPtr)1;
             }
+
+            // Mute left to Windows, in every mode. (A press that just confirmed the picker may still be auto-repeating.)
+            if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
+                return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
 
             // Spotify volume switched on: turning changes Spotify's volume, in every mode except Mic and App Volume
             // (those keep the dial). The wheel press is swallowed meanwhile.
