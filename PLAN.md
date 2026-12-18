@@ -4,6 +4,8 @@ Reference this file in new chats ("see PLAN.md, start Phase N"). Each phase is o
 
 Existing context: modes already include ChatMix and a Mode Picker (hold + turn). Relevant files: `AudioMixer.cs`, `ChatMix.cs`, `AppConfig.cs`, `SettingsForm.cs`, `HudOverlay.cs`, `HudTheme.cs`, `TrayIconRenderer.cs`, `TrayApplicationContext.cs`, `KeyboardHook.cs`. Dial input behavior: see memory notes (keys arrive injected, flags 0x11).
 
+Model guidance: default to Sonnet 5.5; use Opus 5.5 only for the audio-session work in Phase 3 or when a phase gets stuck. These are suggestions, not requirements.
+
 Conventions for every new mode:
 - Add the mode to the mode enum/registry, with a HUD readout (`HudOverlay`/`HudTheme`) and a tray icon state (`TrayIconRenderer`).
 - Persist any settings in `AppConfig`, and expose them in `SettingsForm` if user-facing.
@@ -13,6 +15,7 @@ Conventions for every new mode:
 
 ## Phase 1: Mic volume
 Status: not started
+Model: Sonnet 5.5 (small, mirrors existing output-volume code)
 
 - Dial turn scales the default capture device's endpoint volume (same approach as output volume, pointed at the capture device).
 - HUD shows mic level; tray icon state for the mode.
@@ -22,6 +25,7 @@ Done when: turning the dial changes the system default mic level, HUD reflects i
 
 ## Phase 2: Media control (scrub)
 Status: not started
+Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
 
 - Dial turn scrubs backward/forward in the foreground player. Targets: **YouTube (in browser) and VLC**.
 - Implementation: inject seek keystrokes to the foreground window.
@@ -35,6 +39,7 @@ Done when: scrubbing works in both YouTube and VLC on hardware, and press toggle
 
 ## Phase 3: Per-app volume
 Status: not started
+Model: Opus 5.5 (Core Audio session/COM edge cases, multiple sessions per process)
 
 - Enumerate audio sessions via `AudioMixer.cs` (likely reuses what ChatMix does).
 - **Default target = the foreground app.** Dial turn adjusts that app's session volume.
@@ -46,6 +51,7 @@ Done when: turning the dial changes only the foreground app's volume, and the HU
 
 ## Phase 4: Mode switcher selection
 Status: not started (depends on Phases 1-3 so all modes exist)
+Model: Sonnet 5.5 (settings UI plus config plumbing)
 
 - Settings: per-mode "include in switcher" checkbox, saved in `AppConfig`.
 - The single-button switcher cycles only enabled modes.
@@ -56,6 +62,7 @@ Done when: toggling modes in Settings changes what the switcher and picker offer
 
 ## Phase 5: Polish and release
 Status: not started
+Model: Haiku 5.5 or Sonnet 5.5 (checklist work, README, release)
 
 - Confirm every mode has a tray icon and HUD theme entry.
 - Full hardware pass on all modes and the switcher.
