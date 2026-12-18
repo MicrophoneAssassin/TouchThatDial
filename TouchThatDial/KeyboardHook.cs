@@ -310,17 +310,17 @@ internal sealed class KeyboardHook : IDisposable
                 return (IntPtr)1;
             }
 
-            if (EffectiveMode == DialMode.Media)
-            {
-                // Turning seeks; the wheel press (Mute) is handled above (cycles modes) or swallowed here.
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
-                return (IntPtr)1;
-            }
-
             // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume.
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
             {
                 if (keyDown) _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                return (IntPtr)1;
+            }
+
+            if (EffectiveMode == DialMode.Media)
+            {
+                // Turning seeks; the wheel press (Mute) was already handled by the cycle check above.
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
                 return (IntPtr)1;
             }
 
