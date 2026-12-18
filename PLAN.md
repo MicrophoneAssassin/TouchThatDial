@@ -32,6 +32,7 @@ Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
   - YouTube: Left/Right (5s) or J/L (10s); requires the player to have focus.
   - VLC: Left/Right and Shift/Alt/Ctrl variants for short/medium/long jumps. **Verify actual step sizes on the user's VLC version.**
 - Detect the foreground app (process name / window title) to choose the key set; fall back to plain Left/Right otherwise.
+- Spotify (and any other app with a seekable Windows media session) is seeked through GlobalSystemMediaTransportControls, so it works without focus: 5 s per tick, 10 s when turning fast. Fallback when the session can't seek: Shift+Left/Right to a focused Spotify. Verified on hardware (focused and background).
 - Dial press is NOT play/pause (decided: it keeps cycling modes like everywhere else).
 - Open questions to settle in-session: seek step size, whether faster turning increases the jump, key repeat/debounce.
 

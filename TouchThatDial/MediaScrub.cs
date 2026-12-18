@@ -1,13 +1,16 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Windows.Media.Control;
 using static TouchThatDial.NativeMethods;
 
 namespace TouchThatDial;
 
 /// <summary>
-/// Sends seek keystrokes to the foreground window. The key set depends on the foreground process:
-/// browsers (YouTube) use Left/Right (5 s) and J/L (10 s); VLC uses Shift+Left/Right (short) and
-/// Alt+Left/Right (medium); anything else gets plain Left/Right.
+/// Seeks the current player. VLC and browsers in the foreground get keystrokes: browsers (YouTube) use
+/// Left/Right (5 s) and J/L (10 s); VLC uses Shift+Left/Right (short) and Alt+Left/Right (medium).
+/// Anything else goes through the Windows media session (the same one the volume flyout shows), so
+/// Spotify can be scrubbed without focus. If no session can seek, Spotify gets Shift+Left/Right and
+/// other foreground apps plain Left/Right.
 /// </summary>
 internal static class MediaScrub
 {
@@ -37,6 +40,15 @@ internal static class MediaScrub
             Send(fast ? (forward ? VK_L : VK_J) : (forward ? VK_RIGHT : VK_LEFT), 0);
             label = $"{(forward ? "+" : "-")}{(fast ? 10 : 5)}s";
         }
+        else if (SessionSeek(forward, fast, preferSpotify: IsSpotify(proc)) is { } sessionLabel)
+        {
+            label = sessionLabel;
+        }
+        else if (IsSpotify(proc))
+        {
+            Send(forward ? VK_RIGHT : VK_LEFT, (ushort)VK_SHIFT); // Spotify's own seek shortcut
+            label = $"Spotify  ·  {(forward ? "forward" : "back")}";
+        }
         else
         {
             Send(forward ? VK_RIGHT : VK_LEFT, 0);
@@ -45,7 +57,130 @@ internal static class MediaScrub
         return label;
     }
 
-    private static string ForegroundProcessName()
+    private static bool IsSpotify(string procOrAumid) => procOrAumid.Contains("spotify", StringComparison.OrdinalIgnoreCase);
+
+    // ---- Windows media session (GlobalSystemMediaTransportControls) ----
+
+    private static GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private static string? _targetSession;   // session we last seeked
+    private static TimeSpan _targetPosition;  // where we sent it; the player's reported position lags behind
+    private static long _targetTick;
+    private static DateTimeOffset _targetTime;
+    private static long _lastNoSessionLog = -10_000;
+    private static TimeSpan _targetEnd;        // track length when we seeked: a change means a new track
+
+    /// <summary>
+    /// Seeks a media session that supports it: Spotify first if asked, then the current session, then any
+    /// playing one. Returns the HUD label, or null if no session could seek. Runs on the thread pool and
+    /// waits briefly, so the UI thread never blocks on WinRT.
+    /// </summary>
+    private static string? SessionSeek(bool forward, bool fast, bool preferSpotify)
+    {
+        try
+        {
+            var task = Task.Run(() => SessionSeekAsync(forward, fast, preferSpotify));
+            // A late result may still seek, so don't also fall back to keystrokes on timeout.
+            if (task.Wait(1000)) return task.Result;
+            Log.Write("Media session seek timed out");
+            return forward ? "forward" : "back";
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Media session seek failed", ex);
+            return null;
+        }
+    }
+
+    private static async Task<string?> SessionSeekAsync(bool forward, bool fast, bool preferSpotify)
+    {
+        _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var session = PickSession(_manager, preferSpotify);
+        if (session is null)
+        {
+            if (Environment.TickCount64 - _lastNoSessionLog > 5000)
+            {
+                _lastNoSessionLog = Environment.TickCount64;
+                var all = _manager.GetSessions().Select(s =>
+                {
+                    var info = s.GetPlaybackInfo();
+                    return $"{s.SourceAppUserModelId} ({info.PlaybackStatus}, seekable {info.Controls.IsPlaybackPositionEnabled})";
+                });
+                Log.Write($"No seekable media session. Sessions: {string.Join("; ", all)}");
+            }
+            return null;
+        }
+
+        var timeline = session.GetTimelineProperties();
+        var playback = session.GetPlaybackInfo();
+        long now = Environment.TickCount64;
+        var end = timeline.EndTime > timeline.StartTime ? timeline.EndTime : TimeSpan.MaxValue;
+
+        // Where the player is now. Spotify only reports every few seconds, so extrapolate while playing.
+        TimeSpan current = timeline.Position;
+        if (playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+        {
+            var elapsed = DateTimeOffset.Now - timeline.LastUpdatedTime;
+            if (elapsed > TimeSpan.Zero && elapsed < TimeSpan.FromMinutes(1)) current += elapsed;
+        }
+
+        // Quick turns stack on our own last target, because the player's report lags behind the seek. Only
+        // while it's the same session and track, and the player hasn't reported anything newer since the seek
+        // (a newer report, e.g. after a track change, wins).
+        bool sameTrack = _targetSession == session.SourceAppUserModelId && _targetEnd == timeline.EndTime;
+        bool reportedSince = timeline.LastUpdatedTime > _targetTime;
+        if (sameTrack && !reportedSince && now - _targetTick < 1500 && _targetPosition <= end)
+            current = _targetPosition;
+        if (current > end) current = end;
+
+        int seconds = fast ? 10 : 5;
+        var target = current + TimeSpan.FromSeconds(forward ? seconds : -seconds);
+        if (target < timeline.StartTime) target = timeline.StartTime;
+        if (target > end) target = end - TimeSpan.FromSeconds(1);
+
+        if (!await session.TryChangePlaybackPositionAsync(target.Ticks))
+        {
+            Log.Write($"Media session seek refused: {session.SourceAppUserModelId} to {target} (pos {timeline.Position}, end {timeline.EndTime}, {playback.PlaybackStatus})");
+            _targetSession = null;
+            return null;
+        }
+
+        _targetSession = session.SourceAppUserModelId;
+        _targetEnd = timeline.EndTime;
+        _targetPosition = target;
+        _targetTick = now;
+        _targetTime = DateTimeOffset.Now;
+        return $"{SessionName(session.SourceAppUserModelId)}  ·  {(forward ? "+" : "-")}{seconds}s  ({target:m\\:ss})";
+    }
+
+    private static GlobalSystemMediaTransportControlsSession? PickSession(
+        GlobalSystemMediaTransportControlsSessionManager manager, bool preferSpotify)
+    {
+        static bool CanSeek(GlobalSystemMediaTransportControlsSession s)
+        {
+            try { return s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled; }
+            catch (Exception) { return false; }
+        }
+
+        var sessions = manager.GetSessions();
+        if (preferSpotify && sessions.FirstOrDefault(s => IsSpotify(s.SourceAppUserModelId) && CanSeek(s)) is { } spotify)
+            return spotify;
+        var current = manager.GetCurrentSession();
+        if (current is not null && CanSeek(current)) return current;
+        return sessions.FirstOrDefault(s => CanSeek(s) &&
+            s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+    }
+
+    private static string SessionName(string aumid)
+    {
+        if (IsSpotify(aumid)) return "Spotify";
+        string name = aumid;
+        int bang = name.LastIndexOf('!');
+        if (bang >= 0) name = name[(bang + 1)..];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return name.Length > 20 ? name[..20] : name;
+    }
+
+    internal static string ForegroundProcessName()
     {
         try
         {
