@@ -97,13 +97,13 @@ internal sealed class HudOverlay : Form
 
     /// <summary>Most rows the list HUD shows at once; longer lists scroll to keep the selection visible.</summary>
     public const int PickerVisibleRows = 5;
-    private const int ListRowHeight = 34;
+    private const int ListRowHeight = 29;
 
     /// <summary>A vertical list with one highlighted row, scrolled so rows [top, top + visible) show.</summary>
     public void ShowList(string title, IReadOnlyList<string> items, int selected, int top, Color accent, int? holdMs = null)
     {
         int rows = Math.Min(items.Count, PickerVisibleRows);
-        int logicalHeight = 70 + rows * ListRowHeight;
+        int logicalHeight = 62 + rows * ListRowHeight;
         Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme), holdMs, logicalHeight);
     }
 
@@ -421,18 +421,18 @@ internal sealed class HudOverlay : Form
         int top, int rows, Color accent, HudTheme theme)
     {
         DrawPill(g, s, size, theme);
-        using var titleFont = new Font(theme.FontFamily, 16f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var rowFont = new Font(theme.FontFamily, 19f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var selFont = new Font(theme.FontFamily, 19f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var titleFont = new Font(theme.FontFamily, 14.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var rowFont = new Font(theme.FontFamily, 16.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var selFont = new Font(theme.FontFamily, 16.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
         using var titleBrush = new SolidBrush(accent);
         using var rowBrush = new SolidBrush(theme.DetailText);
 
         float x = 40 * s, w = size.Width - 80 * s;
-        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, 16 * s, size.Width - 48 * s, 26 * s), format, s, theme);
+        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, 15 * s, size.Width - 48 * s, 23 * s), format, s, theme);
 
         float rowH = ListRowHeight * s;
-        float y0 = 54 * s;
+        float y0 = 47 * s;
         for (int i = 0; i < rows; i++)
         {
             int idx = top + i;
@@ -452,7 +452,7 @@ internal sealed class HudOverlay : Form
         }
 
         // Scroll hints when rows are hidden above / below.
-        float ax = size.Width - 28 * s, aSize = 7 * s;
+        float ax = size.Width - 28 * s, aSize = 6 * s;
         if (top > 0)
         {
             float cy = y0 + rowH / 2;
