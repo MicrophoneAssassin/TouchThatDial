@@ -6,7 +6,7 @@ namespace TouchThatDial;
 /// <summary>Draws the tray icon: a little knob whose pointer follows the balance.</summary>
 internal static class TrayIconRenderer
 {
-    public static Icon Create(int balance, bool bypassed, bool masterMode)
+    public static Icon Create(int balance, bool bypassed, bool masterMode, int micLevel = -1)
     {
         const int size = 32;
         using var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
@@ -19,16 +19,22 @@ internal static class TrayIconRenderer
             var knob = new RectangleF(2.5f, 2.5f, 27f, 27f);
             using (var fill = new SolidBrush(theme.IconFill))
                 g.FillEllipse(fill, knob);
+            bool mic = micLevel >= 0;
             Color ringColor = bypassed ? theme.IconRingBypassed
+                : mic ? HudOverlay.ChatAccent
                 : masterMode ? theme.IconRingMaster
                 : theme.IconRing;
             using (var ring = new Pen(ringColor, 2.5f))
                 g.DrawEllipse(ring, knob);
 
             // -100 → pointer at 7:30, 0 → 12:00, +100 → 4:30 (like a real 270° knob).
-            double angle = (-90 + ChatMix.Clamp(balance) / 100.0 * 135.0) * Math.PI / 180.0;
+            // Mic mode: 0% → 7:30, 100% → 4:30.
+            double angle = mic
+                ? (-225 + Math.Clamp(micLevel, 0, 100) / 100.0 * 270.0) * Math.PI / 180.0
+                : (-90 + ChatMix.Clamp(balance) / 100.0 * 135.0) * Math.PI / 180.0;
             float cx = 16f, cy = 16f, r = 10f;
             Color pointer = bypassed ? theme.IconPointerBypassed
+                : mic ? HudOverlay.ChatAccent
                 : masterMode ? theme.IconPointerMaster
                 : balance < 0 ? HudOverlay.GameAccent
                 : balance > 0 ? HudOverlay.ChatAccent

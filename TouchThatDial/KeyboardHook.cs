@@ -11,6 +11,8 @@ internal enum DialAction
     Reset,
     MasterUp,
     MasterDown,
+    MicUp,
+    MicDown,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -310,6 +312,13 @@ internal sealed class KeyboardHook : IDisposable
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
             {
                 if (keyDown) _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                return (IntPtr)1;
+            }
+
+            if (EffectiveMode == DialMode.Mic)
+            {
+                // Mic mode: turning scales the capture level; the wheel press (Mute) is swallowed (no mute toggle).
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MicUp : DialAction.MicDown);
                 return (IntPtr)1;
             }
 

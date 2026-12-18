@@ -10,6 +10,8 @@ public enum DialMode
     ChatMix,
     /// <summary>Windows master volume.</summary>
     Master,
+    /// <summary>Default microphone (capture device) volume.</summary>
+    Mic,
 }
 
 internal static class DialModes
@@ -20,6 +22,7 @@ internal static class DialModes
     {
         DialMode.ChatMix => "ChatMix (Game / Chat)",
         DialMode.Master => "Master Volume",
+        DialMode.Mic => "Mic Volume",
         _ => mode.ToString(),
     };
 }

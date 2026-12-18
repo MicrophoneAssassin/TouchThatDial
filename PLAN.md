@@ -14,7 +14,7 @@ Conventions for every new mode:
 ---
 
 ## Phase 1: Mic volume
-Status: not started
+Status: implemented, compiles; awaiting hardware test
 Model: Sonnet 5.5 (small, mirrors existing output-volume code)
 
 - Dial turn scales the default capture device's endpoint volume (same approach as output volume, pointed at the capture device).

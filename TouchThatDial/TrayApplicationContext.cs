@@ -164,6 +164,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (level >= 0 && _config.ShowHud)
                     _hud.ShowMessage("MASTER VOLUME", $"{level}%", MasterAccent);
                 break;
+            case DialAction.MicUp:
+            case DialAction.MicDown:
+                int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
+                _micLevel = _mixer.AdjustMic(micDelta);
+                UpdateIndicators();
+                if (_micLevel >= 0 && _config.ShowHud)
+                    _hud.ShowMessage("MIC VOLUME", $"{_micLevel}%", MicAccent);
+                else if (_micLevel < 0)
+                    _hud.ShowMessage("MIC VOLUME", "No microphone found", AlertAccent);
+                break;
         }
     }
 
@@ -191,6 +201,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     // ---- Modes & dial buttons ------------------------------------------------------
 
+    private int _micLevel = -1;
+    private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
     private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
 
@@ -325,6 +337,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (mode == DialMode.ChatMix)
         {
             ShowBalanceHud(force: false);
+            return;
+        }
+        if (mode == DialMode.Mic)
+        {
+            _micLevel = _mixer.GetMicLevel();
+            string level = _micLevel >= 0 ? $"{_micLevel}%" : "no microphone found";
+            _hud.ShowMessage("MIC VOLUME MODE", $"Dial controls the microphone ({level}){CyclePosition(mode)}", MicAccent);
             return;
         }
         string how = _config.MasterVolumeMethod == MasterVolumeMethod.Direct ? "this app" : "Windows";
@@ -723,7 +742,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         string balance = ChatMix.Describe(_mixer.Balance);
         bool master = _hook.EffectiveMode == DialMode.Master;
+        bool mic = _hook.EffectiveMode == DialMode.Mic;
+        if (mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
         _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
+            : mic ? $"Mic volume: {(_micLevel >= 0 ? _micLevel + "%" : "n/a")} — Mic Volume mode"
             : master ? $"Balance: {balance} — Master Volume mode"
             : $"Balance: {balance}";
         _bypassItem.Checked = _bypassed;
@@ -733,12 +755,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         string source = _config.GameProcess ?? "Auto";
         string tip = _bypassed
             ? $"Touch That Dial — paused\n{balance}"
+            : mic ? $"Touch That Dial — Mic Volume mode\n{(_micLevel >= 0 ? _micLevel + "%" : "n/a")}"
             : master ? $"Touch That Dial — Master Volume mode\n{balance}"
             : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var old = _icon;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master);
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1);
         _tray.Icon = _icon;
         old?.Dispose();
     }

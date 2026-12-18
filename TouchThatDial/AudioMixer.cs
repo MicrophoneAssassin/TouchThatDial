@@ -130,6 +130,38 @@ internal sealed class AudioMixer : IDisposable
         }
     }
 
+    /// <summary>Changes the default microphone's volume. Returns the new level in percent, or -1 on failure.</summary>
+    public int AdjustMic(int deltaPercent)
+    {
+        try
+        {
+            using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+            var endpoint = device.AudioEndpointVolume;
+            float level = Math.Clamp(endpoint.MasterVolumeLevelScalar + deltaPercent / 100f, 0f, 1f);
+            endpoint.MasterVolumeLevelScalar = level;
+            return (int)Math.Round(level * 100);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Write("Mic volume change failed", ex);
+            return -1;
+        }
+    }
+
+    /// <summary>Current default microphone level in percent, or -1 if there is none.</summary>
+    public int GetMicLevel()
+    {
+        try
+        {
+            using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+            return (int)Math.Round(device.AudioEndpointVolume.MasterVolumeLevelScalar * 100);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            return -1;
+        }
+    }
+
     /// <summary>Puts every session we changed back to 100%.</summary>
     public void RestoreTouched()
     {
