@@ -133,6 +133,20 @@ internal sealed class AudioMixer : IDisposable
         }
     }
 
+    /// <summary>The current master volume in percent, or -1 if there is no output device.</summary>
+    public int GetMasterLevel()
+    {
+        try
+        {
+            using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            return (int)Math.Round(device.AudioEndpointVolume.MasterVolumeLevelScalar * 100);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            return -1;
+        }
+    }
+
     /// <summary>Changes the default microphone's volume. Returns the new level in percent, or -1 on failure.</summary>
     public int AdjustMic(int deltaPercent)
     {

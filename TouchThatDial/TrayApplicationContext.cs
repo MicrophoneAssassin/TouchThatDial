@@ -161,6 +161,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.MasterDown:
                 int delta = action == DialAction.MasterUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
                 int level = _mixer.AdjustMaster(delta);
+                UpdateIndicators();
                 if (level >= 0 && _config.ShowHud)
                     _hud.ShowMessage("MASTER VOLUME", $"{level}%", MasterAccent);
                 break;
@@ -176,6 +177,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 AppVolumeResult? app = null;
                 try { app = _mixer.AdjustForegroundApp(appDelta); }
                 catch (Exception ex) { Log.Write("App volume change failed", ex); }
+                _appLevel = app?.Level ?? -1;
+                UpdateIndicators();
                 if (!_config.ShowHud) break;
                 if (app is null) _hud.ShowMessage("APP VOLUME", "No foreground app", AlertAccent);
                 else if (app.Value.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.Value.App} isn't playing audio", AlertAccent);
@@ -219,6 +222,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     // ---- Modes & dial buttons ------------------------------------------------------
 
     private int _micLevel = -1;
+    private int _appLevel = -1; // last level the dial set in App Volume mode; -1 = unknown
     private static Color MediaAccent => HudOverlay.GameAccent;
     private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
@@ -344,6 +348,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void SetMode(DialMode mode, bool announce)
     {
+        if (mode == DialMode.App) _appLevel = -1; // a different app may be in front by now
         _hook.Mode = mode;
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
@@ -808,7 +813,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var old = _icon;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode);
+        int volumeLevel = master ? _mixer.GetMasterLevel() : appMode ? _appLevel : -1;
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode, volumeLevel);
         _tray.Icon = _icon;
         old?.Dispose();
     }
