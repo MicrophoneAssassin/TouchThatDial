@@ -710,6 +710,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.DetentsToFull = result.DetentsToFull;
                 config.Theme = result.Theme.Name;
                 config.Shape = result.Shape.ToString();
+                config.HudOpacity = result.Opacity;
                 config.CycleModes = result.CycleModes;
                 config.ButtonBindings = result.Buttons;
                 config.ChordBindings = result.Chords;
@@ -834,7 +835,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ApplyThemeFromConfig()
     {
-        var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape));
+        var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape)).WithOpacity(_config.HudOpacity);
         SetTheme(theme, theme.Game(_config.GameColor), theme.Chat(_config.ChatColor));
     }
 

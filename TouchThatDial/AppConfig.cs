@@ -146,6 +146,10 @@ public sealed class AppConfig
     /// <summary>HUD outline: Theme (the theme's own), Pill, Rounded, Square or Cut. Unknown = Theme.</summary>
     public string Shape { get; set; } = nameof(HudShape.Theme);
 
+    /// <summary>How solid the HUD panel is, in percent (20-100). The themes used to sit around 87%.</summary>
+    public int HudOpacity { get; set; } = DefaultHudOpacity;
+    public const int DefaultHudOpacity = 90;
+
     /// <summary>Balance change per detent, possibly fractional (e.g. 100 / 30 detents = 3.33).</summary>
     [JsonIgnore]
     public double StepSize => DetentsToFull is int d ? 100.0 / d : Step;
@@ -234,6 +238,7 @@ public sealed class AppConfig
         ChatColor = ColorText.Format(ColorText.Parse(ChatColor, DefaultChatColor));
         Theme = HudTheme.Find(Theme).Name;
         Shape = HudShapes.Parse(Shape).ToString();
+        HudOpacity = Math.Clamp(HudOpacity, 20, 100);
         MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
         HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
         HudFadeMs = Math.Clamp(HudFadeMs, 0, 2_000);

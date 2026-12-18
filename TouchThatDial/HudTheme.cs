@@ -102,6 +102,17 @@ internal sealed record HudTheme
     /// <summary>This theme with the Shape setting applied.</summary>
     public HudTheme WithShape(HudShape shape) => shape == HudShape.Theme ? this : this with { Shape = shape };
 
+    /// <summary>This theme with the panel fill at the given opacity (percent); text and accents stay solid.</summary>
+    public HudTheme WithOpacity(int percent)
+    {
+        int alpha = (int)Math.Round(255 * Math.Clamp(percent, 20, 100) / 100.0);
+        return this with
+        {
+            PanelFill = Color.FromArgb(alpha, PanelFill),
+            PanelFill2 = PanelFill2 is Color c ? Color.FromArgb(alpha, c) : null,
+        };
+    }
+
     // ---- Tray icon -----------------------------------------------------------------------
     public required Color IconFill { get; init; }
     public required Color IconRing { get; init; }

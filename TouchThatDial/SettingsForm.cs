@@ -6,11 +6,11 @@ namespace TouchThatDial;
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
 /// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
-    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords);
+    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity);
 
 /// <summary>
-/// Settings window: the HUD / tray theme, the two ChatMix colors (with a live HUD preview) and how many dial detents it takes
-/// to reach 100% Game or 100% Chat, typed in or measured by turning the dial.
+/// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, colors, live preview),
+/// the modes the switcher steps through, the dial's buttons, and how far the dial turns to reach 100%.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
@@ -26,8 +26,17 @@ internal sealed class SettingsForm : Form
     private Color Game => _game ?? _theme.DefaultGame;
     private Color Chat => _chat ?? _theme.DefaultChat;
 
-    private readonly ComboBox _themeBox;
+    /// <summary>Logical (96 dpi) window size; OnLoad shrinks it on screens it wouldn't fit, and the pages scroll.</summary>
+    private const int WindowWidth = 750;
+    private const int WindowHeight = 604;
+    private const int TextWidth = 530;
+
+    private readonly TableLayoutPanel _nav;
+    private readonly Panel _pageHost;
+    private readonly List<ThemeTile> _themeTiles = new();
     private readonly ComboBox _shapeBox;
+    private readonly TrackBar _opacity;
+    private readonly Label _opacityLabel;
 
     private readonly Button _gameButton;
     private readonly Button _chatButton;
@@ -69,30 +78,39 @@ internal sealed class SettingsForm : Form
         _game = HudTheme.IsDefaultColor(config.GameColor, AppConfig.DefaultGameColor) ? null : ColorText.Parse(config.GameColor, AppConfig.DefaultGameColor);
         _chat = HudTheme.IsDefaultColor(config.ChatColor, AppConfig.DefaultChatColor) ? null : ColorText.Parse(config.ChatColor, AppConfig.DefaultChatColor);
 
+        SuspendLayout(); // until every control is in: autoscaling runs once, on the first layout
         Text = "Touch That Dial — Settings";
         Font = new Font("Segoe UI", 9f);
+        AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(12);
+        ClientSize = new Size(WindowWidth, WindowHeight);
+        BackColor = SystemColors.Window;
         try { Icon = TrayIconRenderer.Create(0, bypassed: false, masterMode: false); } catch { /* cosmetic */ }
 
-        var root = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
-
-        // ---- Theme -----------------------------------------------------------------------
-        var themeGroup = NewGroup("Theme");
-        _themeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left };
-        foreach (var t in HudTheme.All) _themeBox.Items.Add(t);
-        _themeBox.SelectedItem = _theme;
-        _themeBox.SelectedIndexChanged += (_, _) =>
+        _pageHost = new Panel { Dock = DockStyle.Fill };
+        _nav = new TableLayoutPanel
         {
-            if (_themeBox.SelectedItem is HudTheme t) { _theme = t; RefreshColors(); }
+            Dock = DockStyle.Left, Width = 160, ColumnCount = 1, Padding = new Padding(8, 14, 8, 8),
+            BackColor = SystemColors.Control,
         };
+
+        // ---- Appearance: theme -----------------------------------------------------------
+        var gallery = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0) };
+        foreach (var theme in HudTheme.All)
+        {
+            var tile = new ThemeTile(theme) { Checked = theme == _theme };
+            tile.CheckedChanged += (_, _) =>
+            {
+                if (tile.Checked) { _theme = tile.HudTheme; RefreshColors(); }
+            };
+            _themeTiles.Add(tile);
+            gallery.Controls.Add(tile);
+        }
         _shapeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Anchor = AnchorStyles.Left };
         foreach (var shape in HudShapes.All) _shapeBox.Items.Add(HudShapes.Name(shape));
         _shapeBox.SelectedIndex = Math.Max(0, HudShapes.All.ToList().IndexOf(_shape));
@@ -100,53 +118,15 @@ internal sealed class SettingsForm : Form
         {
             if (_shapeBox.SelectedIndex >= 0) { _shape = HudShapes.All[_shapeBox.SelectedIndex]; RefreshPreview(); }
         };
-        themeGroup.Controls.Add(Stack(
-            Row(new Label { Text = "HUD and tray icon:", AutoSize = true, Anchor = AnchorStyles.Left }, _themeBox,
-                new Label { Text = "HUD shape:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 0, 3, 0) }, _shapeBox),
-            Hint("Colors you pick below always win over the theme's own Game / Chat colors.")));
-
-        // ---- Dial modes ------------------------------------------------------------------
-        _savedCycle = config.CycleModes;
-        var modesGroup = NewGroup("Dial modes");
-        var modeGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0) };
-        var included = config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
-        foreach (var mode in DialModes.All)
+        _opacity = new TrackBar
         {
-            var box = new CheckBox
-            {
-                Text = DialModes.Name(mode), AutoSize = true, Checked = included.Contains(mode),
-                Margin = new Padding(3, 3, 18, 3),
-            };
-            box.CheckedChanged += (_, _) => RefreshModeBoxes();
-            _modeBoxes[mode] = box;
-            modeGrid.Controls.Add(box);
-        }
-        modesGroup.Controls.Add(Stack(
-            new Label { Text = "Include in the mode switcher button:", AutoSize = true, Anchor = AnchorStyles.Left },
-            modeGrid,
-            Hint("At least one mode stays on. The Mode Picker (hold + turn) and the tray menu still list every mode. With all modes on, modes added in later versions join too.")));
-
-        // ---- Dial buttons ----------------------------------------------------------------
-        _buttons = config.ButtonBindings.Select(b => new ButtonBinding { Key = b.Key, Action = b.Action, DialOnly = b.DialOnly }).ToList();
-        _chords = config.ChordBindings.Select(c => new ChordBinding { KeyA = c.KeyA, KeyB = c.KeyB, Action = c.Action, DialOnly = c.DialOnly }).ToList();
-        var buttonsGroup = NewGroup("Dial buttons");
-        _buttonRows = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
-        _assignAction = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Anchor = AnchorStyles.Left };
-        foreach (var action in AssignableActions) _assignAction.Items.Add(ButtonBinding.Describe(action));
-        _assignAction.SelectedIndex = 0;
-        _assignButton = new Button { Text = "Press a button…", AutoSize = true };
-        _assignButton.Click += (_, _) => { if (_learning) StopLearning("Cancelled."); else StartLearning(); };
-        _assignStatus = new Label { AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(3, 6, 3, 0) };
-        buttonsGroup.Controls.Add(Stack(
-            _buttonRows,
-            Row(new Label { Text = "Assign:", AutoSize = true, Anchor = AnchorStyles.Left }, _assignAction, _assignButton),
-            _assignStatus,
-            Hint("Pick what the button should do, click \"Press a button…\", then press it on the dial. Esc cancels. Removing a row or changing its action takes effect on Save.")));
-
+            Minimum = 20, Maximum = 100, Value = Math.Clamp(config.HudOpacity, 20, 100), TickFrequency = 10,
+            SmallChange = 5, LargeChange = 10, AutoSize = false, Size = new Size(260, 28), BackColor = SystemColors.Window,
+            AccessibleName = "HUD opacity",
+        };
+        _opacityLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
+        _opacity.ValueChanged += (_, _) => RefreshPreview();
         // ---- Colors ----------------------------------------------------------------------
-        var colors = NewGroup("ChatMix colors");
-        var colorGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, Margin = new Padding(0) };
-
         _gameButton = SwatchButton();
         _gameButton.Click += (_, _) => PickColor(isGame: true);
         _gameHex = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 18, 0) };
@@ -154,14 +134,9 @@ internal sealed class SettingsForm : Form
         _chatButton.Click += (_, _) => PickColor(isGame: false);
         _chatHex = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 0, 0) };
 
-        colorGrid.Controls.Add(new Label { Text = "Game:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
-        colorGrid.Controls.Add(Row(_gameButton, _gameHex), 1, 0);
-        colorGrid.Controls.Add(new Label { Text = "Chat:", AutoSize = true, Anchor = AnchorStyles.Left }, 2, 0);
-        colorGrid.Controls.Add(Row(_chatButton, _chatHex), 3, 0);
-
         var swap = new Button { Text = "Swap", AutoSize = true };
         swap.Click += (_, _) => { (_game, _chat) = (Chat, Game); RefreshColors(); };
-        var defaults = new Button { Text = "Theme Colors", AutoSize = true };
+        var defaults = new Button { Text = "Use Theme Colors", AutoSize = true };
         defaults.Click += (_, _) =>
         {
             _game = null;
@@ -169,25 +144,67 @@ internal sealed class SettingsForm : Form
             RefreshColors();
         };
 
-        _preview = new PreviewPanel { Margin = new Padding(0, 10, 0, 4) };
+        _preview = new PreviewPanel { Margin = new Padding(3, 0, 3, 0) };
         _previewBalance = new TrackBar
         {
             Minimum = ChatMix.Min, Maximum = ChatMix.Max, Value = -40, TickFrequency = 25,
-            SmallChange = 5, LargeChange = 25, AutoSize = false, Height = 30, Dock = DockStyle.Fill,
+            SmallChange = 5, LargeChange = 25, AutoSize = false, Size = new Size(TextWidth, 28), Margin = new Padding(3, 4, 3, 0),
+            BackColor = SystemColors.Window, AccessibleName = "Preview balance",
         };
         _previewBalance.ValueChanged += (_, _) => RefreshPreview();
 
-        var colorsBody = Stack(
-            colorGrid,
-            Row(swap, defaults),
+        AddPage("Appearance", null,
             _preview,
             _previewBalance,
-            Hint("Drag the slider to preview both sides."));
-        colors.Controls.Add(colorsBody);
+            Heading("Theme"),
+            gallery,
+            Row(Caption("HUD shape"), _shapeBox),
+            Row(Caption("Opacity"), _opacity, _opacityLabel),
+            Heading("ChatMix colors"),
+            Row(Caption("Game"), _gameButton, _gameHex, Caption("Chat"), _chatButton, _chatHex),
+            Row(swap, defaults));
+
+        // ---- Dial modes ------------------------------------------------------------------
+        _savedCycle = config.CycleModes;
+        var modeList = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 4, 0, 8) };
+        var included = config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
+        foreach (var mode in DialModes.All)
+        {
+            var box = new CheckBox
+            {
+                Text = DialModes.Name(mode), AutoSize = true, Checked = included.Contains(mode),
+                Margin = new Padding(3, 6, 3, 0),
+            };
+            box.CheckedChanged += (_, _) => RefreshModeBoxes();
+            _modeBoxes[mode] = box;
+            modeList.Controls.Add(box);
+            var about = Hint(DescribeMode(mode));
+            about.Margin = new Padding(20, 0, 3, 4);
+            modeList.Controls.Add(about);
+        }
+        AddPage("Dial modes", "Choose which modes the wheel press and Cycle Dial Mode buttons step through.",
+            modeList,
+            Hint("At least one mode stays on. The Mode Picker and the tray menu always list every mode."));
+
+        // ---- Dial buttons ----------------------------------------------------------------
+        _buttons = config.ButtonBindings.Select(b => new ButtonBinding { Key = b.Key, Action = b.Action, DialOnly = b.DialOnly }).ToList();
+        _chords = config.ChordBindings.Select(c => new ChordBinding { KeyA = c.KeyA, KeyB = c.KeyB, Action = c.Action, DialOnly = c.DialOnly }).ToList();
+        _buttonRows = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
+        _assignAction = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Anchor = AnchorStyles.Left };
+        foreach (var action in AssignableActions) _assignAction.Items.Add(ButtonBinding.Describe(action));
+        _assignAction.SelectedIndex = 0;
+        _assignButton = new Button { Text = "Press a button…", AutoSize = true };
+        _assignButton.Click += (_, _) => { if (_learning) StopLearning("Cancelled."); else StartLearning(); };
+        _assignStatus = new Label { AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(3, 6, 3, 0) };
+        AddPage("Buttons", "Choose what each button on the dial does.",
+            Heading("Assigned"),
+            _buttonRows,
+            Heading("Add a button"),
+            Row(_assignAction, _assignButton),
+            Hint("Pick an action, click \"Press a button…\", then press the button on the dial."),
+            _assignStatus);
 
         // ---- Dial range ------------------------------------------------------------------
-        var range = NewGroup("Dial range");
-
         _detents = new NumericUpDown { Minimum = 1, Maximum = 200, Width = 70, Anchor = AnchorStyles.Left };
         _detents.Value = Math.Clamp(config.DetentsToFull ?? (int)Math.Round(100.0 / config.Step), 1, 200);
         _detents.ValueChanged += (_, _) => RefreshPerDetent();
@@ -207,17 +224,15 @@ internal sealed class SettingsForm : Form
         _cancelMeasureButton = new Button { Text = "Cancel", AutoSize = true, Visible = false };
         _cancelMeasureButton.Click += (_, _) => FinishMeasuring(apply: false);
 
-        _measureStatus = new Label { AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(3, 6, 3, 0) };
+        _measureStatus = new Label { AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(3, 6, 3, 0) };
 
-        var rangeBody = Stack(
+        AddPage("Dial range", "Set how far the dial turns to go from the middle to fully Game or fully Chat.",
             detentsRow,
-            Hint("How far the dial turns to go from the middle to fully Game or fully Chat."),
-            Spacer(),
+            Heading("Measure it instead"),
             _endToEnd,
             _centerToEnd,
             Row(_measureButton, _cancelMeasureButton),
             _measureStatus);
-        range.Controls.Add(rangeBody);
 
         // ---- Buttons ---------------------------------------------------------------------
         var saveButton = new Button { Text = "Save", AutoSize = true, MinimumSize = new Size(80, 0) };
@@ -225,21 +240,20 @@ internal sealed class SettingsForm : Form
         var cancelButton = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
-            AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill,
-            Margin = new Padding(0, 8, 0, 0), WrapContents = false,
+            Height = 50, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom,
+            Padding = new Padding(10), WrapContents = false, BackColor = SystemColors.Control,
         };
         buttons.Controls.Add(cancelButton);
         buttons.Controls.Add(saveButton);
         AcceptButton = saveButton;
         CancelButton = cancelButton;
 
-        root.Controls.Add(themeGroup);
-        root.Controls.Add(modesGroup);
-        root.Controls.Add(buttonsGroup);
-        root.Controls.Add(colors);
-        root.Controls.Add(range);
-        root.Controls.Add(buttons);
-        Controls.Add(root);
+        // Docking runs from the last control to the first, so the page area (Fill) goes in first.
+        Controls.Add(_pageHost);
+        Controls.Add(_nav);
+        Controls.Add(buttons);
+        ResumeLayout(performLayout: false);
+        PerformAutoScale();
 
         _hook.MeasureInput += OnMeasureInput;
 
@@ -248,7 +262,61 @@ internal sealed class SettingsForm : Form
         RefreshMeasure();
         RefreshModeBoxes();
         RebuildButtonRows();
+        ((NavButton)_nav.Controls[0]).Checked = true;
+        ActiveControl = _nav.Controls[0];
     }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Height > area.Height) Height = area.Height;
+        if (Top < area.Top || Bottom > area.Bottom) Top = area.Top + (area.Height - Height) / 2;
+    }
+
+    // ---- Pages -----------------------------------------------------------------------------
+
+    /// <summary>Adds a page and its sidebar entry. The page scrolls when its content is taller than the window.</summary>
+    private void AddPage(string title, string? intro, params Control[] content)
+    {
+        var body = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Top, Margin = new Padding(0) };
+        body.Controls.Add(new Label
+        {
+            Text = title, AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), Margin = new Padding(0, 0, 0, 6),
+        });
+        if (intro is not null)
+        {
+            var lead = Hint(intro);
+            lead.Margin = new Padding(3, 0, 3, 10);
+            body.Controls.Add(lead);
+        }
+        foreach (var c in content) body.Controls.Add(c);
+
+        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 12, 12, 8), Visible = false };
+        page.Controls.Add(body);
+        _pageHost.Controls.Add(page);
+
+        var nav = new NavButton { Text = title };
+        nav.CheckedChanged += (_, _) =>
+        {
+            page.Visible = nav.Checked;
+            if (nav.Checked) return;
+            // Both modes swallow dial input, so don't leave one running on a page that's no longer visible.
+            if (_learning) StopLearning("Cancelled.");
+            FinishMeasuring(apply: false);
+        };
+        _nav.Controls.Add(nav);
+    }
+
+    private static string DescribeMode(DialMode mode) => mode switch
+    {
+        DialMode.ChatMix => "Balances game audio against voice chat.",
+        DialMode.Master => "Changes the Windows volume.",
+        DialMode.Mic => "Changes the default microphone's level.",
+        DialMode.Media => "Seeks back and forward in the current player.",
+        DialMode.App => "Changes only the volume of the app in front.",
+        _ => "",
+    };
 
     // ---- Dial buttons ----------------------------------------------------------------------
 
@@ -267,7 +335,7 @@ internal sealed class SettingsForm : Form
 
         foreach (var binding in _buttons.ToList())
         {
-            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = LogicalToDeviceUnits(230) };
             foreach (var action in AssignableActions) combo.Items.Add(ButtonBinding.Describe(action));
             combo.SelectedIndex = Math.Max(0, Array.IndexOf(AssignableActions, binding.Action == ButtonAction.ToggleMode ? ButtonAction.CycleMode : binding.Action));
             combo.SelectedIndexChanged += (_, _) => binding.Action = AssignableActions[combo.SelectedIndex];
@@ -288,7 +356,7 @@ internal sealed class SettingsForm : Form
     private void AddButtonRow(string key, Control action, Button remove)
     {
         int row = _buttonRows.RowCount++;
-        _buttonRows.Controls.Add(new Label { Text = key, AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(110, 0), Margin = new Padding(3, 6, 3, 3) }, 0, row);
+        _buttonRows.Controls.Add(new Label { Text = key, AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(LogicalToDeviceUnits(110), 0), Margin = new Padding(3, 6, 3, 3) }, 0, row);
         _buttonRows.Controls.Add(action, 1, row);
         _buttonRows.Controls.Add(remove, 2, row);
     }
@@ -374,9 +442,11 @@ internal sealed class SettingsForm : Form
         _preview.Balance = _previewBalance.Value;
         _preview.GameColor = Game;
         _preview.ChatColor = Chat;
-        _preview.Theme = _theme.WithShape(_shape);
+        _opacityLabel.Text = $"{_opacity.Value}%";
+        _preview.Theme = _theme.WithShape(_shape).WithOpacity(_opacity.Value);
         _preview.Invalidate();
-        _previewTheme(_theme.WithShape(_shape), Game, Chat);
+        foreach (var tile in _themeTiles) tile.SetLook(_shape, _game, _chat);
+        _previewTheme(_theme.WithShape(_shape).WithOpacity(_opacity.Value), Game, Chat);
     }
 
     // ---- Dial range ------------------------------------------------------------------------
@@ -464,7 +534,7 @@ internal sealed class SettingsForm : Form
     {
         if (_measuring) FinishMeasuring(apply: true);
         StopLearning("");
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords));
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords, _opacity.Value));
         Close();
     }
 
@@ -478,18 +548,12 @@ internal sealed class SettingsForm : Form
 
     // ---- Layout helpers ----------------------------------------------------------------------
 
-    private static GroupBox NewGroup(string text) => new()
+    private static Label Heading(string text) => new()
     {
-        Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill,
-        Padding = new Padding(10, 6, 10, 10), Margin = new Padding(0, 0, 0, 10),
+        Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Margin = new Padding(0, 10, 3, 4),
     };
 
-    private static TableLayoutPanel Stack(params Control[] controls)
-    {
-        var panel = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0) };
-        foreach (var c in controls) panel.Controls.Add(c);
-        return panel;
-    }
+    private static Label Caption(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Left };
 
     private static FlowLayoutPanel Row(params Control[] controls)
     {
@@ -500,14 +564,12 @@ internal sealed class SettingsForm : Form
 
     private static Label Hint(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(440, 0),
+        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(TextWidth, 0),
     };
-
-    private static Control Spacer() => new Panel { Height = 6, Width = 1, Margin = new Padding(0) };
 
     private static Button SwatchButton() => new()
     {
-        Size = new Size(56, 26), FlatStyle = FlatStyle.Flat, Text = "", Cursor = Cursors.Hand,
+        Size = new Size(40, 24), Anchor = AnchorStyles.Left, FlatStyle = FlatStyle.Flat, Text = "", Cursor = Cursors.Hand,
         FlatAppearance = { BorderColor = Color.FromArgb(90, 90, 90) },
     };
 
@@ -523,14 +585,14 @@ internal sealed class SettingsForm : Form
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            Size = new Size(HudOverlay.LogicalHudWidth + 20, HudOverlay.LogicalHudHeight + 20);
+            Size = new Size(TextWidth, HudOverlay.LogicalHudHeight + 20);
             BackColor = Color.FromArgb(58, 62, 70);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            float s = DeviceDpi / 96f;
+            float s = Height / (HudOverlay.LogicalHudHeight + 20f); // the panel itself is dpi-scaled
             var size = new Size((int)Math.Round(HudOverlay.LogicalHudWidth * s), (int)Math.Round(HudOverlay.LogicalHudHeight * s));
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -540,6 +602,100 @@ internal sealed class SettingsForm : Form
             g.TranslateTransform((Width - size.Width) / 2f, (Height - size.Height) / 2f);
             HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor, Theme);
             g.Restore(state);
+        }
+    }
+
+    /// <summary>Sidebar entry. A radio button underneath, so arrow keys and screen readers work as usual.</summary>
+    private sealed class NavButton : RadioButton
+    {
+        public NavButton()
+        {
+            AutoSize = false;
+            Size = new Size(144, 34);
+            Margin = new Padding(0, 0, 0, 2);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            bool hover = ClientRectangle.Contains(PointToClient(MousePosition));
+            g.Clear(Checked ? SystemColors.Window : hover ? SystemColors.ControlLight : SystemColors.Control);
+            int bar = Math.Max(3, Height / 11);
+            if (Checked) g.FillRectangle(SystemBrushes.Highlight, 0, Height / 4, bar, Height / 2);
+            var text = new Rectangle(bar * 4, 0, Width - bar * 4, Height);
+            TextRenderer.DrawText(g, Text, Font, text, Checked ? SystemColors.WindowText : SystemColors.ControlText,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -2, -2));
+        }
+    }
+
+    /// <summary>One theme in the gallery: a narrow version of the real HUD above the theme's name.</summary>
+    private sealed class ThemeTile : RadioButton
+    {
+        private const int LogicalTileWidth = 172;
+        private const float HudScale = 0.47f;
+        private const int HudLogicalWidth = 345; // narrower than the real HUD: shortens the track, keeps the text readable
+
+        private HudShape _shape;
+        private Color? _game, _chat;
+
+        public HudTheme HudTheme { get; }
+
+        public ThemeTile(HudTheme theme)
+        {
+            HudTheme = theme;
+            Text = theme.Name;
+            AutoSize = false;
+            Size = new Size(LogicalTileWidth, 64);
+            Margin = new Padding(3, 0, 4, 6);
+            Cursor = Cursors.Hand;
+        }
+
+        /// <summary>The shape and any colors the user picked, so each tile shows what choosing it would give.</summary>
+        public void SetLook(HudShape shape, Color? game, Color? chat)
+        {
+            if (_shape == shape && _game == game && _chat == chat) return;
+            (_shape, _game, _chat) = (shape, game, chat);
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float dpi = Width / (float)LogicalTileWidth;
+            int nameHeight = (int)Math.Round(20 * dpi);
+            bool hover = ClientRectangle.Contains(PointToClient(MousePosition));
+
+            g.Clear(SystemColors.Window);
+            using (var backdrop = new SolidBrush(Color.FromArgb(58, 62, 70)))
+                g.FillRectangle(backdrop, 0, 0, Width, Height - nameHeight);
+
+            float s = HudScale * dpi;
+            var size = new Size((int)Math.Round(HudLogicalWidth * s), (int)Math.Round(HudOverlay.LogicalHudHeight * s));
+            var state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TranslateTransform((Width - size.Width) / 2f, (Height - nameHeight - size.Height) / 2f);
+            HudOverlay.DrawBalance(g, s, size, -40, _game ?? HudTheme.DefaultGame, _chat ?? HudTheme.DefaultChat, HudTheme.WithShape(_shape));
+            g.Restore(state);
+
+            var name = new Rectangle(0, Height - nameHeight, Width, nameHeight);
+            if (Checked) g.FillRectangle(SystemBrushes.Highlight, name);
+            TextRenderer.DrawText(g, Text, Font, name, Checked ? SystemColors.HighlightText : SystemColors.WindowText,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+
+            int line = Checked ? Math.Max(2, (int)Math.Round(2 * dpi)) : 1;
+            using var border = new Pen(Checked || hover ? SystemColors.Highlight : SystemColors.ControlDark, line) { Alignment = PenAlignment.Inset };
+            g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(name, -3, -3));
         }
     }
 }
