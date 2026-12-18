@@ -389,12 +389,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             foreach (var binding in _config.ButtonBindings)
             {
-                string source = binding.DialOnly ? " (dial only)" : "";
+                string source = binding.DialOnly ? " (dial only)" : " (KEYBOARD TOO)";
                 _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{binding.Key}{source}  →  {ButtonBinding.Describe(binding.Action)}") { Enabled = false });
             }
             foreach (var chord in _config.ChordBindings)
             {
-                string source = chord.DialOnly ? " (dial only)" : "";
+                string source = chord.DialOnly ? " (dial only)" : " (KEYBOARD TOO)";
                 _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{chord.KeyA} + {chord.KeyB}{source}  →  {ButtonBinding.Describe(chord.Action)}") { Enabled = false });
             }
         }
@@ -455,6 +455,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!dialOnly && string.Equals(spec, _config.BypassHotkey, StringComparison.OrdinalIgnoreCase))
         {
             _hud.ShowMessage("ALREADY IN USE", $"{spec} is the Pause / Bypass hotkey", AlertAccent);
+            return;
+        }
+
+        // A press that wasn't injected came from a real keyboard. Binding Ctrl/Alt/Win+key would swallow that
+        // shortcut in every app (e.g. Ctrl+V), so refuse it.
+        if (!dialOnly && KeySpec.TryParse(spec, out uint learnedMods, out _)
+            && (learnedMods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
+        {
+            _chordFirst = null;
+            _hud.ShowMessage("KEYBOARD SHORTCUT", $"{spec} came from a keyboard, not the dial; assigning it would break it everywhere", AlertAccent);
             return;
         }
 
@@ -706,7 +716,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 invalid.Add($"{c.KeyA} + {c.KeyB}");
         }
         _hook.Chords = chords;
+        Log.Write($"Bindings: [{string.Join(", ", resolved.Select(b => $"{b.Spec}{(b.DialOnly ? "/dial" : "/ANY")}->{b.Action}"))}]  " +
+                  $"Chords: [{string.Join(", ", _config.ChordBindings.Select(c => $"{c.KeyA}+{c.KeyB}{(c.DialOnly ? "/dial" : "/ANY")}"))}]");
         _hook.ChordWindowMs = (uint)_config.ChordWindowMs;
+        _hook.DialShortcutMaxGapMs = (uint)_config.DialShortcutMaxGapMs;
         if (invalid.Count > 0 && showHotkeyErrors)
             Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
 

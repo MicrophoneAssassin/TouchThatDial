@@ -93,6 +93,45 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Both buttons of a chord must go down within this many ms of each other.</summary>
     public uint ChordWindowMs { get; set; } = 400;
 
+    /// <summary>
+    /// The D100H's side buttons send Ctrl+C/V/Y/Z as ordinary (non-injected) keystrokes with real scan codes, so
+    /// they can't be told from the keyboard by flags. What does differ is timing: the device presses Ctrl and the
+    /// letter within ~16 ms of each other, while a person holds the modifier noticeably longer first. A modified
+    /// key whose most recent modifier went down within this many ms counts as coming from the dial.
+    /// </summary>
+    public uint DialShortcutMaxGapMs { get; set; } = 35;
+
+    // Modifier keys currently held: vk → (time of the real press, time of the latest press or auto-repeat).
+    private readonly Dictionary<int, (uint First, uint Last)> _modDown = new();
+
+    // Auto-repeat of a held key arrives well inside this; a gap longer than it means a new press (or a lost key-up).
+    private const uint RepeatGapMs = 1500;
+
+    private void TrackModifier(int vk, bool keyDown, uint time)
+    {
+        if (!keyDown)
+        {
+            _modDown.Remove(vk);
+            return;
+        }
+        if (_modDown.TryGetValue(vk, out var held) && unchecked(time - held.Last) <= RepeatGapMs)
+            _modDown[vk] = (held.First, time); // auto-repeat: keep the original press time
+        else
+            _modDown[vk] = (time, time);
+    }
+
+    /// <summary>Milliseconds since the most recently pressed modifier went down, or null if none is held.</summary>
+    private uint? ModifierGap(uint time)
+    {
+        uint? gap = null;
+        foreach (var held in _modDown.Values)
+        {
+            uint g = unchecked(time - held.First);
+            if (gap is null || g < gap) gap = g;
+        }
+        return gap;
+    }
+
     // The first half of a chord that is waiting for its other half: which chord, which side, and when.
     private int _chordIndex = -1;
     private bool _chordSideA;
@@ -151,6 +190,7 @@ internal sealed class KeyboardHook : IDisposable
         UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
         _swallowedDown.Clear();
+        _modDown.Clear();
         _holdVk = -1;
         _chordIndex = -1;
         ClosePicker();
@@ -181,9 +221,18 @@ internal sealed class KeyboardHook : IDisposable
         bool keyDown = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
         bool injected = (data.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
 
+        bool isModifier = KeySpec.IsModifierKey(vk);
+        if (isModifier) TrackModifier(vk, keyDown, data.time);
+
+        // "From the dial": injected (the dial, wheel and top buttons), or a modified key whose modifier went down
+        // only a moment earlier (the side buttons' Ctrl+C/V/Y/Z; a person's Ctrl+V has a much longer gap).
+        uint? modGap = !isModifier && keyDown ? ModifierGap(data.time) : null;
+        bool fromDial = injected || modGap <= DialShortcutMaxGapMs;
+
         if (LogKeys)
         {
-            string line = $"Key {(keyDown ? "DOWN" : "up  ")} @{data.time}ms: {(Keys)vk} (vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")})";
+            string gapNote = modGap is uint g ? $", +{g}ms after modifier{(fromDial && !injected ? " → dial" : "")}" : "";
+            string line = $"Key {(keyDown ? "DOWN" : "up  ")} @{data.time}ms: {(Keys)vk} (vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")}{gapNote})";
             _ui.Post(_ => Log.Write(line), null); // file I/O off the hook path
         }
 
@@ -219,7 +268,7 @@ internal sealed class KeyboardHook : IDisposable
             _learn = null;
             _swallowedDown.Add(vk);
             string? spec = vk == VK_ESCAPE ? null : KeySpec.Format(KeySpec.HeldModifiers(), (Keys)vk);
-            _ui.Post(_ => learn(spec, injected), null);
+            _ui.Post(_ => learn(spec, fromDial), null);
             return (IntPtr)1;
         }
 
@@ -235,15 +284,16 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         // Two-button combos: swallow both buttons; fire when the second one follows the first quickly enough.
-        if (candidateButton && keyDown && Chords.Count > 0 && TryMatchChord(vk, injected, out int chordIndex, out bool sideA))
+        // A key that also has its own button binding (e.g. Ctrl+Y = Mode Picker, and Ctrl+V + Ctrl+Y = Reset)
+        // only acts as the combo when it finishes one; pressed on its own it falls through to its binding.
+        if (candidateButton && keyDown && Chords.Count > 0 && TryMatchChord(vk, fromDial, out int chordIndex, out bool sideA)
+            && (CompletesChord(chordIndex, sideA, data.time) || Bindings.Count == 0 || !TryMatchBinding(vk, fromDial, out _)))
         {
             if (Bypassed) return CallNextHookEx(_hook, nCode, wParam, lParam);
 
             if (_swallowedDown.Add(vk)) // not an auto-repeat
             {
-                bool completes = _chordIndex == chordIndex && _chordSideA != sideA
-                                 && unchecked(data.time - _chordTime) <= ChordWindowMs;
-                if (completes)
+                if (CompletesChord(chordIndex, sideA, data.time))
                 {
                     _chordIndex = -1;
                     var action = Chords[chordIndex].Action;
@@ -260,7 +310,7 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         // Dial buttons
-        if (candidateButton && keyDown && Bindings.Count > 0 && TryMatchBinding(vk, injected, out var binding))
+        if (candidateButton && keyDown && Bindings.Count > 0 && TryMatchBinding(vk, fromDial, out var binding))
         {
             if (Bypassed && binding.Action != ButtonAction.TogglePause)
                 return CallNextHookEx(_hook, nCode, wParam, lParam);
@@ -361,13 +411,16 @@ internal sealed class KeyboardHook : IDisposable
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    private bool TryMatchChord(int vk, bool injected, out int index, out bool sideA)
+    private bool CompletesChord(int chordIndex, bool sideA, uint time) =>
+        _chordIndex == chordIndex && _chordSideA != sideA && unchecked(time - _chordTime) <= ChordWindowMs;
+
+    private bool TryMatchChord(int vk, bool fromDial, out int index, out bool sideA)
     {
         uint? held = null;
         for (int i = 0; i < Chords.Count; i++)
         {
             var c = Chords[i];
-            if (c.DialOnly && !injected) continue;
+            if (c.DialOnly && !fromDial) continue;
             bool isA = c.VkA == vk, isB = c.VkB == vk;
             if (!isA && !isB) continue;
             held ??= KeySpec.HeldModifiers();
@@ -379,12 +432,12 @@ internal sealed class KeyboardHook : IDisposable
         return false;
     }
 
-    private bool TryMatchBinding(int vk, bool injected, out ResolvedBinding match)
+    private bool TryMatchBinding(int vk, bool fromDial, out ResolvedBinding match)
     {
         uint? held = null;
         foreach (var b in Bindings)
         {
-            if (b.Vk != vk || (b.DialOnly && !injected)) continue;
+            if (b.Vk != vk || (b.DialOnly && !fromDial)) continue;
             held ??= KeySpec.HeldModifiers();
             if (b.Modifiers == held)
             {

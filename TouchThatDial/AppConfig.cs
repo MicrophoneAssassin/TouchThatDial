@@ -179,6 +179,12 @@ public sealed class AppConfig
     public int ChordWindowMs { get; set; } = 400;
 
     /// <summary>
+    /// A Ctrl/Alt/Shift/Win shortcut counts as coming from the dial (not the keyboard) when its key follows the
+    /// modifier within this many ms. The D100H's side buttons do it in ~16 ms; people take far longer (0-200).
+    /// </summary>
+    public int DialShortcutMaxGapMs { get; set; } = 35;
+
+    /// <summary>
     /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added
     /// in future versions join the cycle automatically.
     /// </summary>
@@ -237,6 +243,7 @@ public sealed class AppConfig
             if (b.Action == ButtonAction.ToggleMode) b.Action = ButtonAction.CycleMode;
         }
         ChordWindowMs = Math.Clamp(ChordWindowMs, 50, 2_000);
+        DialShortcutMaxGapMs = Math.Clamp(DialShortcutMaxGapMs, 0, 200);
         ChordBindings = (ChordBindings ?? new())
             .Where(c => c is not null && !string.IsNullOrWhiteSpace(c.KeyA) && !string.IsNullOrWhiteSpace(c.KeyB))
             .ToList();
