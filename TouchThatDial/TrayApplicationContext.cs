@@ -27,6 +27,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool _pickerActive;
     private bool _pickerStuck; // opened by a tap rather than a hold
     private int _pickerIndex;
+    private int _pickerTop; // first visible row of the picker list
     private AppConfig _config;
     private Icon? _icon;
     private bool _bypassed;
@@ -237,6 +238,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 _pickerActive = true;
                 _pickerStuck = false;
                 _pickerIndex = Math.Max(0, order.ToList().IndexOf(_hook.Mode));
+                _pickerTop = 0;
                 RestartPickerTimeout();
                 ShowPicker();
                 break;
@@ -268,10 +270,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void ShowPicker()
     {
         var order = CycleOrder;
-        string list = string.Join("   ", order.Select((mode, i) =>
-            i == _pickerIndex ? $"[ {DialModes.Name(mode)} ]" : DialModes.Name(mode)));
+        int rows = Math.Min(order.Count, HudOverlay.PickerVisibleRows);
+        if (_pickerIndex < _pickerTop) _pickerTop = _pickerIndex;
+        else if (_pickerIndex >= _pickerTop + rows) _pickerTop = _pickerIndex - rows + 1;
+        _pickerTop = Math.Clamp(_pickerTop, 0, order.Count - rows);
+
+        var names = order.Select(DialModes.Name).ToList();
         string title = _pickerStuck ? "PICK DIAL MODE  ·  tap again to confirm" : "PICK DIAL MODE  ·  release to confirm";
-        _hud.ShowMessage(title, list, MasterAccent, holdMs: 6_000);
+        _hud.ShowList(title, names, _pickerIndex, _pickerTop, MasterAccent, holdMs: 6_000);
     }
 
     /// <summary>Applies the highlighted mode and closes the picker (a no-op if it is already closed).</summary>

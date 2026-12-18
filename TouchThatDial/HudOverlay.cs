@@ -91,13 +91,25 @@ internal sealed class HudOverlay : Form
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
         Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
 
+    /// <summary>Most rows the list HUD shows at once; longer lists scroll to keep the selection visible.</summary>
+    public const int PickerVisibleRows = 5;
+    private const int ListRowHeight = 24;
+
+    /// <summary>A vertical list with one highlighted row, scrolled so rows [top, top + visible) show.</summary>
+    public void ShowList(string title, IReadOnlyList<string> items, int selected, int top, Color accent, int? holdMs = null)
+    {
+        int rows = Math.Min(items.Count, PickerVisibleRows);
+        int logicalHeight = 54 + rows * ListRowHeight;
+        Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme), holdMs, logicalHeight);
+    }
+
     // ---- Rendering --------------------------------------------------------------
 
-    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null)
+    private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHeight)
     {
         var screen = Screen.PrimaryScreen!.Bounds;
         float scale = GetPrimaryScale(screen);
-        var size = new Size((int)Math.Round(LogicalWidth * scale), (int)Math.Round(LogicalHeight * scale));
+        var size = new Size((int)Math.Round(LogicalWidth * scale), (int)Math.Round(logicalHeight * scale));
 
         using (var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb))
         {
@@ -202,6 +214,8 @@ internal sealed class HudOverlay : Form
     {
         float inset = 1 + theme.Margin * s;
         var r = new RectangleF(inset, inset, size.Width - 2 * inset, size.Height - 2 * inset);
+        // A full stadium only makes sense for the single-line HUD; tall panels (the list) get rounded corners.
+        if (theme.Shape == HudShape.Pill && r.Height > 80 * s) return RoundedRect(r, 22 * s);
         return theme.Shape switch
         {
             HudShape.Rounded => RoundedRect(r, 14 * s),
@@ -396,6 +410,55 @@ internal sealed class HudOverlay : Form
         using var detailBrush = new SolidBrush(theme.DetailText);
         DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, cy - 22 * s, size.Width - 48 * s, 20 * s), format, s, theme);
         g.DrawString(detail, detailFont, detailBrush, new RectangleF(24 * s, cy, size.Width - 48 * s, 20 * s), format);
+        DrawScanlines(g, s, size, theme);
+    }
+
+    private static void DrawList(Graphics g, float s, Size size, string title, IReadOnlyList<string> items, int selected,
+        int top, int rows, Color accent, HudTheme theme)
+    {
+        DrawPill(g, s, size, theme);
+        using var titleFont = new Font(theme.FontFamily, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var rowFont = new Font(theme.FontFamily, 14f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var selFont = new Font(theme.FontFamily, 14f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+        using var titleBrush = new SolidBrush(accent);
+        using var rowBrush = new SolidBrush(theme.DetailText);
+
+        float x = 40 * s, w = size.Width - 80 * s;
+        DrawText(g, title, titleFont, titleBrush, new RectangleF(24 * s, 14 * s, size.Width - 48 * s, 20 * s), format, s, theme);
+
+        float rowH = ListRowHeight * s;
+        float y0 = 40 * s;
+        for (int i = 0; i < rows; i++)
+        {
+            int idx = top + i;
+            if (idx < 0 || idx >= items.Count) break;
+            var rect = new RectangleF(x, y0 + i * rowH, w, rowH);
+            if (idx == selected)
+            {
+                using var hi = new SolidBrush(Color.FromArgb(55, accent));
+                using var path = RoundedRect(new RectangleF(rect.X, rect.Y + 1 * s, rect.Width, rect.Height - 2 * s), 8 * s);
+                g.FillPath(hi, path);
+                g.DrawString(items[idx], selFont, titleBrush, rect, format);
+            }
+            else
+            {
+                g.DrawString(items[idx], rowFont, rowBrush, rect, format);
+            }
+        }
+
+        // Scroll hints when rows are hidden above / below.
+        float ax = size.Width - 28 * s, aSize = 5 * s;
+        if (top > 0)
+        {
+            float cy = y0 + rowH / 2;
+            g.FillPolygon(titleBrush, new[] { new PointF(ax, cy - aSize), new PointF(ax - aSize, cy + aSize / 2), new PointF(ax + aSize, cy + aSize / 2) });
+        }
+        if (top + rows < items.Count)
+        {
+            float cy = y0 + (rows - 1) * rowH + rowH / 2;
+            g.FillPolygon(titleBrush, new[] { new PointF(ax, cy + aSize), new PointF(ax - aSize, cy - aSize / 2), new PointF(ax + aSize, cy - aSize / 2) });
+        }
         DrawScanlines(g, s, size, theme);
     }
 
