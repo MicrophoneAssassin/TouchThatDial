@@ -4,7 +4,9 @@ using System.Drawing.Text;
 namespace TouchThatDial;
 
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
-internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape);
+/// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
+internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
+    List<DialMode>? CycleModes);
 
 /// <summary>
 /// Settings window: the HUD / tray theme, the two ChatMix colors (with a live HUD preview) and how many dial detents it takes
@@ -33,6 +35,9 @@ internal sealed class SettingsForm : Form
     private readonly Label _chatHex;
     private readonly PreviewPanel _preview;
     private readonly TrackBar _previewBalance;
+
+    private readonly Dictionary<DialMode, CheckBox> _modeBoxes = new();
+    private readonly List<DialMode>? _savedCycle;
 
     private readonly NumericUpDown _detents;
     private readonly Label _perDetent;
@@ -91,6 +96,27 @@ internal sealed class SettingsForm : Form
             Row(new Label { Text = "HUD and tray icon:", AutoSize = true, Anchor = AnchorStyles.Left }, _themeBox,
                 new Label { Text = "HUD shape:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 0, 3, 0) }, _shapeBox),
             Hint("Colors you pick below always win over the theme's own Game / Chat colors.")));
+
+        // ---- Dial modes ------------------------------------------------------------------
+        _savedCycle = config.CycleModes;
+        var modesGroup = NewGroup("Dial modes");
+        var modeGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0) };
+        var included = config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
+        foreach (var mode in DialModes.All)
+        {
+            var box = new CheckBox
+            {
+                Text = DialModes.Name(mode), AutoSize = true, Checked = included.Contains(mode),
+                Margin = new Padding(3, 3, 18, 3),
+            };
+            box.CheckedChanged += (_, _) => RefreshModeBoxes();
+            _modeBoxes[mode] = box;
+            modeGrid.Controls.Add(box);
+        }
+        modesGroup.Controls.Add(Stack(
+            new Label { Text = "Include in the mode switcher button:", AutoSize = true, Anchor = AnchorStyles.Left },
+            modeGrid,
+            Hint("At least one mode stays on. The Mode Picker (hold + turn) and the tray menu still list every mode. With all modes on, modes added in later versions join too.")));
 
         // ---- Colors ----------------------------------------------------------------------
         var colors = NewGroup("ChatMix colors");
@@ -183,6 +209,7 @@ internal sealed class SettingsForm : Form
         CancelButton = cancelButton;
 
         root.Controls.Add(themeGroup);
+        root.Controls.Add(modesGroup);
         root.Controls.Add(colors);
         root.Controls.Add(range);
         root.Controls.Add(buttons);
@@ -193,6 +220,28 @@ internal sealed class SettingsForm : Form
         RefreshColors();
         RefreshPerDetent();
         RefreshMeasure();
+        RefreshModeBoxes();
+    }
+
+    // ---- Dial modes ------------------------------------------------------------------------
+
+    /// <summary>Locks the last ticked mode so the switcher can never be left empty.</summary>
+    private void RefreshModeBoxes()
+    {
+        var on = _modeBoxes.Values.Where(b => b.Checked).ToList();
+        foreach (var box in _modeBoxes.Values) box.Enabled = !(on.Count == 1 && box.Checked);
+    }
+
+    /// <summary>
+    /// The ticked modes, keeping any order hand-set in config.json (newly ticked modes go at the end).
+    /// null when every mode is ticked in the default order, so future modes join automatically.
+    /// </summary>
+    private List<DialMode>? ChosenCycle()
+    {
+        var on = DialModes.All.Where(m => _modeBoxes[m].Checked).ToHashSet();
+        var order = (_savedCycle ?? new List<DialMode>()).Where(on.Contains).ToList();
+        order.AddRange(DialModes.All.Where(m => on.Contains(m) && !order.Contains(m)));
+        return order.SequenceEqual(DialModes.All) ? null : order;
     }
 
     // ---- Colors --------------------------------------------------------------------------
@@ -309,7 +358,7 @@ internal sealed class SettingsForm : Form
     private void SaveAndClose()
     {
         if (_measuring) FinishMeasuring(apply: true);
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape));
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle()));
         Close();
     }
 

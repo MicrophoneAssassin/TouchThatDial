@@ -269,7 +269,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void OnPickerInput(PickerSignal signal)
     {
         if (_shutDown) return;
-        var order = CycleOrder;
+        var order = PickerOrder;
         switch (signal)
         {
             case PickerSignal.Open:
@@ -307,7 +307,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ShowPicker()
     {
-        var order = CycleOrder;
+        var order = PickerOrder;
         int rows = Math.Min(order.Count, HudOverlay.PickerVisibleRows);
         if (_pickerIndex < _pickerTop) _pickerTop = _pickerIndex;
         else if (_pickerIndex >= _pickerTop + rows) _pickerTop = _pickerIndex - rows + 1;
@@ -325,7 +325,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_pickerActive) return;
         _pickerActive = false;
         _hook.ClosePicker();
-        var order = CycleOrder;
+        var order = PickerOrder;
         SetMode(order[Math.Clamp(_pickerIndex, 0, order.Count - 1)], announce: true);
     }
 
@@ -335,6 +335,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pickerActive = false;
         _hook.ClosePicker();
     }
+
+    /// <summary>The Mode Picker always lists every mode; the switcher checkboxes in Settings don't shorten it.</summary>
+    private static IReadOnlyList<DialMode> PickerOrder => DialModes.All;
 
     private IReadOnlyList<DialMode> CycleOrder => _config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
 
@@ -673,8 +676,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.DetentsToFull = result.DetentsToFull;
                 config.Theme = result.Theme.Name;
                 config.Shape = result.Shape.ToString();
+                config.CycleModes = result.CycleModes;
             });
-            ShowBalanceHud(force: true);
+            // A mode just taken out of the switcher shouldn't stay active with no way to cycle back to it.
+            if (!CycleOrder.Contains(_hook.Mode)) SetMode(CycleOrder[0], announce: true);
+            else ShowBalanceHud(force: true);
         },
         preview: (theme, game, chat) =>
         {

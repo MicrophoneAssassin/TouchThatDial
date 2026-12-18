@@ -51,15 +51,17 @@ Model: Opus 5.5 (Core Audio session/COM edge cases, multiple sessions per proces
 Done when: turning the dial changes only the foreground app's volume, and the HUD names the app.
 
 ## Phase 4: Mode switcher selection
-Status: not started (depends on Phases 1-3 so all modes exist)
+Status: done (hardware-tested 2026-12-18)
 Model: Sonnet 5.5 (settings UI plus config plumbing)
 
 - Settings: per-mode "include in switcher" checkbox, saved in `AppConfig`.
 - The single-button switcher cycles only enabled modes.
-- The Mode Picker (hold + turn) lists only enabled modes.
+- The Mode Picker (hold + turn) still lists every mode (decided: unticking a mode must not shorten the picker).
 - Guard: at least one mode must stay enabled.
+- Built on the existing `CycleModes` list in `AppConfig` (null = all modes, so future modes join automatically; the Settings window writes null when every mode is ticked and keeps any hand-set order otherwise).
+- Saving with the current mode unticked switches to the first enabled mode. The tray's Dial Mode menu still lists every mode.
 
-Done when: toggling modes in Settings changes what the switcher and picker offer, and the setting persists across restarts.
+Done when: toggling modes in Settings changes what the switcher offers (the picker keeps every mode), and the setting persists across restarts.
 
 ## Phase 5: Polish and release
 Status: not started
