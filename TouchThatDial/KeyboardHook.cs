@@ -15,7 +15,6 @@ internal enum DialAction
     MicDown,
     MediaForward,
     MediaBack,
-    MediaPlayPause,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -81,8 +80,6 @@ internal sealed class KeyboardHook : IDisposable
     public MasterVolumeMethod MasterMethod { get; set; } = MasterVolumeMethod.PassThrough;
 
     public bool ShiftForMaster { get; set; }
-
-    public bool MediaPressPlayPause { get; set; } = true;
 
     public WheelPressAction WheelPress { get; set; } = WheelPressAction.CycleMode;
 
@@ -315,15 +312,8 @@ internal sealed class KeyboardHook : IDisposable
 
             if (EffectiveMode == DialMode.Media)
             {
-                if (keyDown)
-                {
-                    if (vk == VK_VOLUME_MUTE)
-                    {
-                        if (MediaPressPlayPause) Raise(DialAction.MediaPlayPause);
-                        else _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
-                    }
-                    else Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
-                }
+                // Turning seeks; the wheel press (Mute) is handled above (cycles modes) or swallowed here.
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
                 return (IntPtr)1;
             }
 

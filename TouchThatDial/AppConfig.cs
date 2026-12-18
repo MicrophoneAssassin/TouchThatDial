@@ -12,7 +12,7 @@ public enum DialMode
     Master,
     /// <summary>Default microphone (capture device) volume.</summary>
     Mic,
-    /// <summary>Scrub the foreground video / music player (YouTube, VLC); wheel press = play/pause.</summary>
+    /// <summary>Scrub the foreground video / music player (YouTube, VLC).</summary>
     Media,
 }
 
@@ -195,9 +195,6 @@ public sealed class AppConfig
 
     /// <summary>Master volume change per detent when MasterVolumeMethod is Direct (1-20 percent).</summary>
     public int MasterVolumeStep { get; set; } = 2;
-
-    /// <summary>In Media Scrub mode the wheel press sends play/pause instead of cycling modes (use the Mode Picker to leave).</summary>
-    public bool MediaPressPlayPause { get; set; } = true;
 
     public bool ShowHud { get; set; } = true;
     public int HudTimeoutMs { get; set; } = 1500;

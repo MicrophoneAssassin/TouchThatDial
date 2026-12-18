@@ -32,10 +32,10 @@ Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
   - YouTube: Left/Right (5s) or J/L (10s); requires the player to have focus.
   - VLC: Left/Right and Shift/Alt/Ctrl variants for short/medium/long jumps. **Verify actual step sizes on the user's VLC version.**
 - Detect the foreground app (process name / window title) to choose the key set; fall back to plain Left/Right otherwise.
-- Dial press = play/pause (standard media key).
+- Dial press is NOT play/pause (decided: it keeps cycling modes like everywhere else).
 - Open questions to settle in-session: seek step size, whether faster turning increases the jump, key repeat/debounce.
 
-Done when: scrubbing works in both YouTube and VLC on hardware, and press toggles play/pause.
+Done when: scrubbing works in both YouTube and VLC on hardware.
 
 ## Phase 3: Per-app volume
 Status: not started

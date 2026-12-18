@@ -170,10 +170,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 string seek = MediaScrub.Seek(fwd);
                 if (_config.ShowHud) _hud.ShowMessage("SCRUB", seek, MediaAccent);
                 break;
-            case DialAction.MediaPlayPause:
-                MediaScrub.PlayPause();
-                if (_config.ShowHud) _hud.ShowMessage("PLAY / PAUSE", "sent to player", MediaAccent);
-                break;
             case DialAction.MicUp:
             case DialAction.MicDown:
                 int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
@@ -352,8 +348,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         if (mode == DialMode.Media)
         {
-            string press = _config.MediaPressPlayPause ? "press = play/pause" : "press = next mode";
-            _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player ({press}){CyclePosition(mode)}", MediaAccent);
+            _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player{CyclePosition(mode)}", MediaAccent);
             return;
         }
         if (mode == DialMode.Mic)
@@ -684,7 +679,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool ApplySettings(bool showHotkeyErrors)
     {
         _hook.MasterMethod = _config.MasterVolumeMethod;
-        _hook.MediaPressPlayPause = _config.MediaPressPlayPause;
         _hook.ShiftForMaster = _config.ShiftForMasterVolume;
         _hook.WheelPress = _config.WheelPress;
 

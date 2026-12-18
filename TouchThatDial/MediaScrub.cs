@@ -12,7 +12,6 @@ namespace TouchThatDial;
 internal static class MediaScrub
 {
     private const ushort VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_J = 0x4A, VK_L = 0x4C;
-    private const ushort VK_MEDIA_PLAY_PAUSE = 0xB3;
     private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
         { "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc" };
 
@@ -45,8 +44,6 @@ internal static class MediaScrub
         }
         return label;
     }
-
-    public static void PlayPause() => Send(VK_MEDIA_PLAY_PAUSE, 0);
 
     private static string ForegroundProcessName()
     {
