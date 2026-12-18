@@ -13,6 +13,7 @@
     <Product>Touch That Dial</Product>
     <AssemblyTitle>Touch That Dial - ChatMix for any volume knob</AssemblyTitle>
     <Version>0.0.9</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>

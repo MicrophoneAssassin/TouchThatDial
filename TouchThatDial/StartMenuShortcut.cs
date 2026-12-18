@@ -10,6 +10,38 @@ internal static class StartMenuShortcut
 
     public static bool Exists() => File.Exists(LinkPath);
 
+    private static string DesktopLinkPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Touch That Dial.lnk");
+
+    public static bool DesktopExists() => File.Exists(DesktopLinkPath);
+
+    public static void SetDesktopEnabled(bool enabled)
+    {
+        if (!enabled)
+        {
+            if (File.Exists(DesktopLinkPath)) File.Delete(DesktopLinkPath);
+            return;
+        }
+        Create(DesktopLinkPath);
+    }
+
+    /// <summary>Adds the Start menu shortcut once, so a fresh or existing install can be found from Start.
+    /// A marker file remembers it was done, so removing the shortcut later sticks.</summary>
+    public static void EnsureOnce()
+    {
+        string marker = Path.Combine(ConfigStore.Folder, "startmenu-offered");
+        if (File.Exists(marker)) return;
+        try
+        {
+            if (!Exists()) SetEnabled(true);
+            File.WriteAllText(marker, "The Start menu shortcut was added automatically once. Delete it from the tray menu to remove it for good.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Could not add the Start menu shortcut", ex);
+        }
+    }
+
     public static void SetEnabled(bool enabled)
     {
         if (!enabled)
@@ -18,10 +50,15 @@ internal static class StartMenuShortcut
             return;
         }
 
+        Create(LinkPath);
+    }
+
+    private static void Create(string linkPath)
+    {
         Type shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("Windows Script Host is not available.");
         dynamic shell = Activator.CreateInstance(shellType)!;
-        dynamic link = shell.CreateShortcut(LinkPath);
+        dynamic link = shell.CreateShortcut(linkPath);
         link.TargetPath = ExePath;
         link.WorkingDirectory = Path.GetDirectoryName(ExePath) ?? "";
         link.Description = "Touch That Dial - ChatMix for any volume knob";
@@ -35,6 +72,7 @@ internal static class StartMenuShortcut
         try
         {
             if (Exists()) SetEnabled(true);
+            if (DesktopExists()) SetDesktopEnabled(true);
         }
         catch (Exception ex)
         {
