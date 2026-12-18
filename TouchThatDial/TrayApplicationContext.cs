@@ -45,6 +45,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _hud = new HudOverlay();
         _mixer = new AudioMixer(_config, _state.Balance);
+        _mixer.MasterVolumeChanged += OnMasterVolumeChanged;
 
         _hook = new KeyboardHook();
         _hook.ActionRequested += OnDialAction;
@@ -844,6 +845,23 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode, volumeLevel);
         _tray.Icon = _icon;
         old?.Dispose();
+    }
+
+    private int _masterRedrawQueued; // 1 while a redraw is posted, so a burst of notifications draws once
+
+    /// <summary>
+    /// Master volume moved (COM thread). In pass-through mode Windows handles the dial's keys itself,
+    /// so this is the only way the tray pointer learns the new level.
+    /// </summary>
+    private void OnMasterVolumeChanged()
+    {
+        if (Interlocked.Exchange(ref _masterRedrawQueued, 1) == 1) return;
+        _ui.Post(_ =>
+        {
+            Interlocked.Exchange(ref _masterRedrawQueued, 0);
+            if (_shutDown || _hook.EffectiveMode != DialMode.Master) return;
+            UpdateIndicators();
+        }, null);
     }
 
     private void Notify(string text, ToolTipIcon icon) => _tray.ShowBalloonTip(4000, "Touch That Dial", text, icon);

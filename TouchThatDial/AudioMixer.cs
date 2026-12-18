@@ -43,6 +43,7 @@ internal sealed class AudioMixer : IDisposable
         _config = config;
         Balance = ChatMix.Clamp(initialBalance);
         RebuildDevicesIfChanged(force: true);
+        WatchMasterDevice();
         RefreshSessions();
         ApplyAll();
     }
@@ -71,6 +72,7 @@ internal sealed class AudioMixer : IDisposable
     public void Poll()
     {
         RebuildDevicesIfChanged(force: false);
+        WatchMasterDevice();
         RefreshSessions();
         foreach (var session in _sessions)
         {
@@ -379,8 +381,61 @@ internal sealed class AudioMixer : IDisposable
         return name;
     }
 
+    // ---- Master volume watch ------------------------------------------------------------
+
+    private MMDevice? _masterDevice;
+
+    /// <summary>
+    /// Raised whenever the default output's master volume changes, however it changed (the dial in
+    /// pass-through mode, the keyboard, the Windows flyout). Raised on a COM thread, not the UI thread.
+    /// </summary>
+    public event Action? MasterVolumeChanged;
+
+    /// <summary>Subscribes to the default output's volume notifications, following default-device changes.</summary>
+    private void WatchMasterDevice()
+    {
+        MMDevice device;
+        try
+        {
+            device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            UnwatchMasterDevice();
+            return;
+        }
+        if (_masterDevice is not null && _masterDevice.ID == device.ID)
+        {
+            device.Dispose();
+            return;
+        }
+        UnwatchMasterDevice();
+        try
+        {
+            device.AudioEndpointVolume.OnVolumeNotification += OnMasterNotification;
+            _masterDevice = device;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Write("Watching master volume failed", ex);
+            device.Dispose();
+        }
+    }
+
+    private void UnwatchMasterDevice()
+    {
+        if (_masterDevice is null) return;
+        try { _masterDevice.AudioEndpointVolume.OnVolumeNotification -= OnMasterNotification; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { }
+        _masterDevice.Dispose();
+        _masterDevice = null;
+    }
+
+    private void OnMasterNotification(AudioVolumeNotificationData data) => MasterVolumeChanged?.Invoke();
+
     public void Dispose()
     {
+        UnwatchMasterDevice();
         foreach (var d in _devices) d.Dispose();
         _devices.Clear();
         _enumerator.Dispose();
