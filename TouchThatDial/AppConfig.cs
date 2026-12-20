@@ -61,7 +61,7 @@ public enum ButtonAction
     /// quick tap, the picker stays open instead: turn to pick, then tap again (or press the wheel) to confirm.
     /// </summary>
     ModePicker,
-    /// <summary>Click on / click off: while on, the dial changes Spotify's volume (not in Mic or App Volume mode).</summary>
+    /// <summary>Click on / click off: while on, the dial changes the volume of Spotify and browsers (YouTube), whichever is playing (not in Mic, App Volume or Audio Output mode).</summary>
     ToggleSpotify,
     /// <summary>Pause / resume the hook (works while paused too).</summary>
     TogglePause,
@@ -102,7 +102,7 @@ public sealed class ButtonBinding
         ButtonAction.MasterMode => "Master Volume mode",
         ButtonAction.HoldForMaster => "Hold for Master Volume",
         ButtonAction.ModePicker => "Mode Picker (hold + turn)",
-        ButtonAction.ToggleSpotify => "Spotify Volume (click on / off)",
+        ButtonAction.ToggleSpotify => "Spotify / YouTube (click on / off)",
         ButtonAction.TogglePause => "Pause / Bypass Hook",
         ButtonAction.ResetBalance => "Reset to Center",
         _ => action.ToString(),

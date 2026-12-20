@@ -112,7 +112,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
-| Spotify Volume (click on / off) | Click once: the dial changes Spotify's volume (ChatMix, Master and Media modes; not Mic, App Volume or Audio Output). Click again to go back |
+| Spotify / YouTube (click on / off) | Click once: the dial changes the volume of Spotify and your browser, whichever is playing, or both if both are. Windows has one volume per browser, so this affects every tab, not just YouTube (ChatMix, Master and Media modes; not Mic, App Volume or Audio Output). Click again to go back |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the knob) to apply. It also applies itself after 5 idle seconds. The D100H preset assigns **Ctrl+Y** (its Redo button) to this |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%. The D100H preset assigns **Ctrl+V** (its top-left side button) to this |

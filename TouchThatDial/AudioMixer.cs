@@ -193,6 +193,37 @@ internal sealed class AudioMixer : IDisposable
         return AdjustApp(name, deltaPercent);
     }
 
+    /// <summary>
+    /// Changes the volume of Spotify and of browsers (YouTube; Windows has one volume per browser, not per tab).
+    /// Only the ones playing right now are changed, or all of them if none is. Each moves from its own level, so
+    /// the difference between them is kept. Empty when none has an audio session.
+    /// </summary>
+    public IReadOnlyList<AppVolumeResult> AdjustMediaApps(int deltaPercent)
+    {
+        if (Environment.TickCount64 - _lastRefresh > 500) RefreshSessions();
+
+        var sessions = _sessions
+            .Where(s => !s.IsSystemSounds && s.ProcessId != 0 && (IsSpotify(s.ProcessName) || MediaScrub.Browsers.ContainsKey(s.ProcessName)))
+            .ToList();
+        var playing = sessions.Where(IsPlaying).ToList();
+        return (playing.Count > 0 ? playing : sessions)
+            .Select(s => s.ProcessName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(IsSpotify)
+            .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .Select(n => AdjustApp(n, deltaPercent) with { App = MediaScrub.Browsers.GetValueOrDefault(n, "Spotify") })
+            .Where(r => r.Level >= 0)
+            .ToList();
+    }
+
+    private static bool IsSpotify(string processName) => string.Equals(processName, "Spotify", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPlaying(TrackedSession session)
+    {
+        try { return session.Control.State == AudioSessionState.AudioSessionStateActive; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidComObjectException) { return false; }
+    }
+
     /// <summary>Changes the volume of every audio session belonging to the named process (e.g. "Spotify").</summary>
     public AppVolumeResult AdjustApp(string name, int deltaPercent)
     {

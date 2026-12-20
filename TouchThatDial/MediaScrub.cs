@@ -15,8 +15,13 @@ namespace TouchThatDial;
 internal static class MediaScrub
 {
     private const ushort VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_J = 0x4A, VK_L = 0x4C;
-    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
-        { "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc" };
+
+    /// <summary>Browser process names and how the HUD shows them.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Browsers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chrome"] = "Chrome", ["msedge"] = "Edge", ["firefox"] = "Firefox", ["brave"] = "Brave",
+        ["opera"] = "Opera", ["opera_gx"] = "Opera GX", ["vivaldi"] = "Vivaldi", ["arc"] = "Arc",
+    };
 
     private static long _lastTick;
 
@@ -35,7 +40,7 @@ internal static class MediaScrub
             Send(forward ? VK_RIGHT : VK_LEFT, mod);
             label = $"VLC  ·  {(forward ? "+" : "-")}{(fast ? 10 : 3)}s";
         }
-        else if (Browsers.Contains(proc))
+        else if (Browsers.ContainsKey(proc))
         {
             Send(fast ? (forward ? VK_L : VK_J) : (forward ? VK_RIGHT : VK_LEFT), 0);
             label = $"{(forward ? "+" : "-")}{(fast ? 10 : 5)}s";

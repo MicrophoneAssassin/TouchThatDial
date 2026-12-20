@@ -234,12 +234,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.SpotifyUp:
             case DialAction.SpotifyDown:
                 int spDelta = action == DialAction.SpotifyUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
-                AppVolumeResult spotify = default;
-                try { spotify = _mixer.AdjustApp("Spotify", spDelta); }
-                catch (Exception ex) { Log.Write("Spotify volume change failed", ex); spotify = new AppVolumeResult("Spotify", -1); }
+                IReadOnlyList<AppVolumeResult> media = Array.Empty<AppVolumeResult>();
+                try { media = _mixer.AdjustMediaApps(spDelta); }
+                catch (Exception ex) { Log.Write("Spotify / YouTube volume change failed", ex); }
                 if (!_config.ShowHud) break;
-                if (spotify.Level < 0) _hud.ShowMessage("SPOTIFY VOLUME", "Spotify isn't playing audio", AlertAccent);
-                else _hud.ShowMessage("SPOTIFY VOLUME", $"{spotify.Level}%", AppAccent);
+                if (media.Count == 0) _hud.ShowMessage("SPOTIFY / YOUTUBE", "Nothing is playing audio", AlertAccent);
+                else _hud.ShowMessage("SPOTIFY / YOUTUBE", string.Join("  ·  ", media.Select(m => $"{m.App} {m.Level}%")), AppAccent);
                 break;
             case DialAction.OutputNext:
             case DialAction.OutputPrevious:
@@ -318,8 +318,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void OnSpotifyHoldChanged(bool held)
     {
         if (_shutDown || !_config.ShowHud) return;
-        if (held) _hud.ShowMessage("SPOTIFY VOLUME ON", "Dial controls Spotify  ·  click again to go back", AppAccent);
-        else _hud.ShowMessage("SPOTIFY VOLUME OFF", "Dial back to normal", AppAccent);
+        if (held) _hud.ShowMessage("SPOTIFY / YOUTUBE ON", "Dial controls Spotify + YouTube  ·  click again to go back", AppAccent);
+        else _hud.ShowMessage("SPOTIFY / YOUTUBE OFF", "Dial back to normal", AppAccent);
     }
 
     private void OnHoldChanged(bool held)
