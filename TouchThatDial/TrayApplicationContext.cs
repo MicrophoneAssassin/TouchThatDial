@@ -42,6 +42,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _ui = SynchronizationContext.Current!;
 
         _config = ConfigStore.LoadConfig(out string? configError) ?? DefaultConfig();
+        Ui.Start(Ui.ParseMode(_config.AppTheme));
         _state = ConfigStore.LoadState();
 
         _hud = new HudOverlay();
@@ -118,6 +119,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             exitItem,
         });
         _menu.Opening += (_, _) => OnMenuOpening();
+        _menu.Font = Ui.Body(9.5f);
+        _menu.Opened += (_, _) => Ui.RoundCorners(_menu.Handle);
+        foreach (ToolStripItem item in _menu.Items)
+            if (item is ToolStripMenuItem top)
+                top.DropDownOpening += (_, _) => { top.DropDown.Font = _menu.Font; top.DropDown.HandleCreated += (_, _) => Ui.RoundCorners(top.DropDown.Handle); if (top.DropDown.IsHandleCreated) Ui.RoundCorners(top.DropDown.Handle); };
 
         _tray = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
         _tray.MouseClick += (_, e) =>
@@ -754,6 +760,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.Theme = result.Theme.Name;
                 config.Shape = result.Shape.ToString();
                 config.HudOpacity = result.Opacity;
+                config.AppTheme = result.AppTheme.ToString();
                 config.CycleModes = result.CycleModes;
                 config.ButtonBindings = result.Buttons;
                 config.ChordBindings = result.Chords;
@@ -880,6 +887,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ApplyThemeFromConfig()
     {
+        Ui.SetMode(Ui.ParseMode(_config.AppTheme));
         var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape)).WithOpacity(_config.HudOpacity);
         SetTheme(theme, theme.Game(_config.GameColor), theme.Chat(_config.ChatColor));
     }

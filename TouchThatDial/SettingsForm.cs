@@ -7,7 +7,7 @@ namespace TouchThatDial;
 /// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
-    WheelPressAction WheelPress, int ShortcutGapMs);
+    WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme);
 
 /// <summary>
 /// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, colors, live preview),
@@ -28,23 +28,24 @@ internal sealed class SettingsForm : Form
     private Color Chat => _chat ?? _theme.DefaultChat;
 
     /// <summary>Logical (96 dpi) window size; OnLoad shrinks it on screens it wouldn't fit, and the pages scroll.</summary>
-    private const int WindowWidth = 750;
-    private const int WindowHeight = 644;
+    private const int WindowWidth = 780;
+    private const int WindowHeight = 660;
     private const int TextWidth = 530;
 
     private readonly TableLayoutPanel _nav;
     private readonly Panel _pageHost;
     private readonly List<ThemeTile> _themeTiles = new();
     private readonly ComboBox _shapeBox;
-    private readonly TrackBar _opacity;
+    private readonly ModernSlider _opacity;
+    private readonly ComboBox _appTheme;
     private readonly Label _opacityLabel;
 
-    private readonly Button _gameButton;
-    private readonly Button _chatButton;
+    private readonly ModernButton _gameButton;
+    private readonly ModernButton _chatButton;
     private readonly Label _gameHex;
     private readonly Label _chatHex;
     private readonly PreviewPanel _preview;
-    private readonly TrackBar _previewBalance;
+    private readonly ModernSlider _previewBalance;
 
     private readonly Dictionary<DialMode, CheckBox> _modeBoxes = new();
     private readonly List<DialMode>? _savedCycle;
@@ -84,7 +85,7 @@ internal sealed class SettingsForm : Form
 
         SuspendLayout(); // until every control is in: autoscaling runs once, on the first layout
         Text = "Touch That Dial — Settings";
-        Font = new Font("Segoe UI", 9f);
+        Font = Ui.Body(9f);
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -93,14 +94,13 @@ internal sealed class SettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         ClientSize = new Size(WindowWidth, WindowHeight);
-        BackColor = SystemColors.Window;
         try { Icon = TrayIconRenderer.Create(0, bypassed: false, masterMode: false); } catch { /* cosmetic */ }
 
         _pageHost = new Panel { Dock = DockStyle.Fill };
         _nav = new TableLayoutPanel
         {
-            Dock = DockStyle.Left, Width = 160, ColumnCount = 1, Padding = new Padding(8, 14, 8, 8),
-            BackColor = SystemColors.Control,
+            Dock = DockStyle.Left, Width = 168, ColumnCount = 1, Padding = new Padding(10, 16, 8, 8),
+            Tag = Ui.SurfaceTag,
         };
 
         // ---- Appearance: theme -----------------------------------------------------------
@@ -122,11 +122,17 @@ internal sealed class SettingsForm : Form
         {
             if (_shapeBox.SelectedIndex >= 0) { _shape = HudShapes.All[_shapeBox.SelectedIndex]; RefreshPreview(); }
         };
-        _opacity = new TrackBar
+        _opacity = new ModernSlider
         {
-            Minimum = 20, Maximum = 100, Value = Math.Clamp(config.HudOpacity, 20, 100), TickFrequency = 10,
-            SmallChange = 5, LargeChange = 10, AutoSize = false, Size = new Size(260, 28), BackColor = SystemColors.Window,
-            AccessibleName = "HUD opacity",
+            Minimum = 20, Maximum = 100, Value = Math.Clamp(config.HudOpacity, 20, 100),
+            SmallChange = 5, LargeChange = 10, Size = new Size(260, 28), AccessibleName = "HUD opacity",
+        };
+        _appTheme = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left };
+        foreach (var mode in Enum.GetValues<AppThemeMode>()) _appTheme.Items.Add(Ui.ModeName(mode));
+        _appTheme.SelectedIndex = (int)Ui.ParseMode(config.AppTheme);
+        _appTheme.SelectedIndexChanged += (_, _) =>
+        {
+            if (_appTheme.SelectedIndex >= 0) Ui.SetMode((AppThemeMode)_appTheme.SelectedIndex); // previews live; the tray restores it on Cancel
         };
         _opacityLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         _opacity.ValueChanged += (_, _) => RefreshPreview();
@@ -138,9 +144,9 @@ internal sealed class SettingsForm : Form
         _chatButton.Click += (_, _) => PickColor(isGame: false);
         _chatHex = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 0, 0) };
 
-        var swap = new Button { Text = "Swap", AutoSize = true };
+        var swap = new ModernButton { Text = "Swap", AutoSize = true };
         swap.Click += (_, _) => { (_game, _chat) = (Chat, Game); RefreshColors(); };
-        var defaults = new Button { Text = "Use Theme Colors", AutoSize = true };
+        var defaults = new ModernButton { Text = "Use Theme Colors", AutoSize = true };
         defaults.Click += (_, _) =>
         {
             _game = null;
@@ -149,11 +155,11 @@ internal sealed class SettingsForm : Form
         };
 
         _preview = new PreviewPanel { Margin = new Padding(3, 0, 3, 0) };
-        _previewBalance = new TrackBar
+        _previewBalance = new ModernSlider
         {
-            Minimum = ChatMix.Min, Maximum = ChatMix.Max, Value = -40, TickFrequency = 25,
-            SmallChange = 5, LargeChange = 25, AutoSize = false, Size = new Size(TextWidth, 28), Margin = new Padding(3, 4, 3, 0),
-            BackColor = SystemColors.Window, AccessibleName = "Preview balance",
+            Minimum = ChatMix.Min, Maximum = ChatMix.Max, Value = -40,
+            SmallChange = 5, LargeChange = 25, Size = new Size(TextWidth, 28), Margin = new Padding(3, 4, 3, 0),
+            AccessibleName = "Preview balance",
         };
         _previewBalance.ValueChanged += (_, _) => RefreshPreview();
 
@@ -164,6 +170,8 @@ internal sealed class SettingsForm : Form
             gallery,
             Row(Caption("HUD shape"), _shapeBox),
             Row(Caption("Opacity"), _opacity, _opacityLabel),
+            Heading("Settings window"),
+            Row(Caption("Window theme"), _appTheme),
             Heading("ChatMix colors"),
             Row(Caption("Game"), _gameButton, _gameHex, Caption("Chat"), _chatButton, _chatHex),
             Row(swap, defaults));
@@ -174,7 +182,7 @@ internal sealed class SettingsForm : Form
         var included = config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
         foreach (var mode in DialModes.All)
         {
-            var box = new CheckBox
+            var box = new ModernCheckBox
             {
                 Text = DialModes.Name(mode), AutoSize = true, Checked = included.Contains(mode),
                 Margin = new Padding(3, 6, 3, 0),
@@ -202,15 +210,15 @@ internal sealed class SettingsForm : Form
         _assignAction = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Anchor = AnchorStyles.Left };
         foreach (var action in AssignableActions) _assignAction.Items.Add(ButtonBinding.Describe(action));
         _assignAction.SelectedIndex = 0;
-        _assignButton = new Button { Text = "Press a button…", AutoSize = true };
+        _assignButton = new ModernButton { Text = "Press a button…", AutoSize = true };
         _assignButton.Click += (_, _) => { if (_learning) StopLearning("Cancelled."); else StartLearning(); };
         _assignStatus = new Label { AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(3, 6, 3, 0) };
         _savedGapMs = config.DialShortcutMaxGapMs;
-        _sideButtons = new CheckBox
+        _sideButtons = new ModernCheckBox
         {
             Text = "Recognize the D100H's side buttons", AutoSize = true, Checked = _savedGapMs > 0, Margin = new Padding(3, 6, 3, 0),
         };
-        var preset = new Button { Text = "Use D100H Preset", AutoSize = true };
+        var preset = new ModernButton { Text = "Use D100H Preset", AutoSize = true };
         preset.Click += (_, _) =>
         {
             if (_learning) StopLearning("");
@@ -238,20 +246,20 @@ internal sealed class SettingsForm : Form
         _detents = new NumericUpDown { Minimum = 1, Maximum = 200, Width = 70, Anchor = AnchorStyles.Left };
         _detents.Value = Math.Clamp(config.DetentsToFull ?? (int)Math.Round(100.0 / config.Step), 1, 200);
         _detents.ValueChanged += (_, _) => RefreshPerDetent();
-        _perDetent = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+        _perDetent = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Tag = Ui.HintTag };
 
         var detentsRow = Row(
             new Label { Text = "Detents from center to 100%:", AutoSize = true, Anchor = AnchorStyles.Left },
             _detents,
             _perDetent);
 
-        _endToEnd = new RadioButton { Text = "I'll turn from 100% Game all the way to 100% Chat", AutoSize = true, Checked = true };
-        _centerToEnd = new RadioButton { Text = "I'll turn from center to one end", AutoSize = true };
+        _endToEnd = new ModernRadioButton { Text = "I'll turn from 100% Game all the way to 100% Chat", AutoSize = true, Checked = true };
+        _centerToEnd = new ModernRadioButton { Text = "I'll turn from center to one end", AutoSize = true };
         _endToEnd.CheckedChanged += (_, _) => RefreshMeasure();
 
-        _measureButton = new Button { Text = "Measure with the Dial", AutoSize = true };
+        _measureButton = new ModernButton { Text = "Measure with the Dial", AutoSize = true, Primary = true };
         _measureButton.Click += (_, _) => { if (_measuring) FinishMeasuring(apply: true); else StartMeasuring(); };
-        _cancelMeasureButton = new Button { Text = "Cancel", AutoSize = true, Visible = false };
+        _cancelMeasureButton = new ModernButton { Text = "Cancel", AutoSize = true, Visible = false };
         _cancelMeasureButton.Click += (_, _) => FinishMeasuring(apply: false);
 
         _measureStatus = new Label { AutoSize = true, MaximumSize = new Size(TextWidth, 0), Margin = new Padding(3, 6, 3, 0) };
@@ -265,13 +273,13 @@ internal sealed class SettingsForm : Form
             _measureStatus);
 
         // ---- Buttons ---------------------------------------------------------------------
-        var saveButton = new Button { Text = "Save", AutoSize = true, MinimumSize = new Size(80, 0) };
+        var saveButton = new ModernButton { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 0), Primary = true };
         saveButton.Click += (_, _) => SaveAndClose();
-        var cancelButton = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.Cancel };
+        var cancelButton = new ModernButton { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 0), DialogResult = DialogResult.Cancel };
         var buttons = new FlowLayoutPanel
         {
-            Height = 50, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom,
-            Padding = new Padding(10), WrapContents = false, BackColor = SystemColors.Control,
+            Height = 56, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom,
+            Padding = new Padding(12, 10, 12, 10), WrapContents = false, Tag = Ui.SurfaceTag,
         };
         buttons.Controls.Add(cancelButton);
         buttons.Controls.Add(saveButton);
@@ -285,6 +293,9 @@ internal sealed class SettingsForm : Form
         ResumeLayout(performLayout: false);
         PerformAutoScale();
 
+        Ui.Apply(this);
+        Ui.Changed += OnUiThemeChanged;
+
         _hook.MeasureInput += OnMeasureInput;
 
         RefreshColors();
@@ -292,8 +303,23 @@ internal sealed class SettingsForm : Form
         RefreshMeasure();
         RefreshModeBoxes();
         RebuildButtonRows();
-        ((NavButton)_nav.Controls[0]).Checked = true;
+        ((ModernNavButton)_nav.Controls[0]).Checked = true;
         ActiveControl = _nav.Controls[0];
+    }
+
+    private void OnUiThemeChanged()
+    {
+        if (IsDisposed) return;
+        SuspendLayout();
+        Ui.Apply(this);
+        ResumeLayout(performLayout: true);
+        RefreshColors();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Ui.StyleWindow(this);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -312,7 +338,7 @@ internal sealed class SettingsForm : Form
         var body = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Top, Margin = new Padding(0) };
         body.Controls.Add(new Label
         {
-            Text = title, AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), Margin = new Padding(0, 0, 0, 6),
+            Text = title, AutoSize = true, Font = Ui.Title(20f), Margin = new Padding(0, 0, 0, 8),
         });
         if (intro is not null)
         {
@@ -322,11 +348,11 @@ internal sealed class SettingsForm : Form
         }
         foreach (var c in content) body.Controls.Add(c);
 
-        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 12, 12, 8), Visible = false };
+        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(28, 18, 16, 8), Visible = false };
         page.Controls.Add(body);
         _pageHost.Controls.Add(page);
 
-        var nav = new NavButton { Text = title };
+        var nav = new ModernNavButton { Text = title };
         nav.CheckedChanged += (_, _) =>
         {
             page.Visible = nav.Checked;
@@ -373,7 +399,7 @@ internal sealed class SettingsForm : Form
         _buttonRows.RowCount = 0;
 
         if (_buttons.Count == 0 && _chords.Count == 0)
-            _buttonRows.Controls.Add(new Label { Text = "(no buttons assigned)", AutoSize = true, ForeColor = SystemColors.GrayText }, 0, 0);
+            _buttonRows.Controls.Add(new Label { Text = "(no buttons assigned)", AutoSize = true, Tag = Ui.HintTag }, 0, 0);
 
         foreach (var binding in _buttons.ToList())
         {
@@ -381,21 +407,22 @@ internal sealed class SettingsForm : Form
             foreach (var action in AssignableActions) combo.Items.Add(ButtonBinding.Describe(action));
             combo.SelectedIndex = Math.Max(0, Array.IndexOf(AssignableActions, binding.Action == ButtonAction.ToggleMode ? ButtonAction.CycleMode : binding.Action));
             combo.SelectedIndexChanged += (_, _) => binding.Action = AssignableActions[combo.SelectedIndex];
-            var remove = new Button { Text = "Remove", AutoSize = true };
+            var remove = new ModernButton { Text = "Remove", AutoSize = true };
             remove.Click += (_, _) => { _buttons.Remove(binding); RebuildButtonRows(); };
             AddButtonRow($"{binding.Key}{(binding.DialOnly ? "" : "  (keyboard too)")}", combo, remove);
         }
         foreach (var chord in _chords.ToList())
         {
             var label = new Label { Text = ButtonBinding.Describe(chord.Action), AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 3) };
-            var remove = new Button { Text = "Remove", AutoSize = true };
+            var remove = new ModernButton { Text = "Remove", AutoSize = true };
             remove.Click += (_, _) => { _chords.Remove(chord); RebuildButtonRows(); };
             AddButtonRow($"{chord.KeyA} + {chord.KeyB}", label, remove);
         }
+        Ui.Apply(_buttonRows);
         _buttonRows.ResumeLayout();
     }
 
-    private void AddButtonRow(string key, Control action, Button remove)
+    private void AddButtonRow(string key, Control action, Control remove)
     {
         int row = _buttonRows.RowCount++;
         _buttonRows.Controls.Add(new Label { Text = key, AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(LogicalToDeviceUnits(110), 0), Margin = new Padding(3, 6, 3, 3) }, 0, row);
@@ -479,8 +506,10 @@ internal sealed class SettingsForm : Form
 
     private void RefreshColors()
     {
-        _gameButton.BackColor = Game;
-        _chatButton.BackColor = Chat;
+        _gameButton.Swatch = Game;
+        _chatButton.Swatch = Chat;
+        _gameButton.Invalidate();
+        _chatButton.Invalidate();
         _gameHex.Text = ColorText.Format(Game) + (_game is null ? " (theme)" : "");
         _chatHex.Text = ColorText.Format(Chat) + (_chat is null ? " (theme)" : "");
         RefreshPreview();
@@ -584,12 +613,13 @@ internal sealed class SettingsForm : Form
         if (_measuring) FinishMeasuring(apply: true);
         StopLearning("");
         _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords, _opacity.Value,
-            WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs));
+            WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex)));
         Close();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        Ui.Changed -= OnUiThemeChanged;
         _hook.MeasureInput -= OnMeasureInput;
         _hook.Measuring = false;
         if (_learning) EndLearn();
@@ -600,7 +630,7 @@ internal sealed class SettingsForm : Form
 
     private static Label Heading(string text) => new()
     {
-        Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 10f), Margin = new Padding(0, 10, 3, 4),
+        Text = text, AutoSize = true, Font = Ui.Strong(10.5f), Margin = new Padding(0, 16, 3, 6),
     };
 
     private static Label Caption(string text) => new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Left };
@@ -614,13 +644,12 @@ internal sealed class SettingsForm : Form
 
     private static Label Hint(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(TextWidth, 0),
+        Text = text, AutoSize = true, Tag = Ui.HintTag, MaximumSize = new Size(TextWidth, 0),
     };
 
-    private static Button SwatchButton() => new()
+    private static ModernButton SwatchButton() => new()
     {
-        Size = new Size(40, 24), Anchor = AnchorStyles.Left, FlatStyle = FlatStyle.Flat, Text = "", Cursor = Cursors.Hand,
-        FlatAppearance = { BorderColor = Color.FromArgb(90, 90, 90) },
+        Size = new Size(44, 26), Anchor = AnchorStyles.Left, Text = "", Swatch = Color.Gray,
     };
 
     /// <summary>Draws the real HUD pill so the colors can be judged as they'll appear.</summary>
@@ -639,50 +668,24 @@ internal sealed class SettingsForm : Form
             DoubleBuffered = true;
             ResizeRedraw = true;
             Size = new Size(TextWidth, LogicalPanelHeight);
-            BackColor = Color.FromArgb(58, 62, 70);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
             float s = HudScale * Height / LogicalPanelHeight; // the panel itself is dpi-scaled
             var size = new Size((int)Math.Round(HudOverlay.LogicalHudWidth * s), (int)Math.Round(HudOverlay.LogicalHudHeight * s));
             var g = e.Graphics;
+            g.Clear(Parent?.BackColor ?? Ui.P.Back);
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 10 * Height / (float)LogicalPanelHeight))
+            using (var backdrop = new SolidBrush(Color.FromArgb(58, 62, 70)))
+                g.FillPath(backdrop, path);
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             var state = g.Save();
             g.TranslateTransform((Width - size.Width) / 2f, (Height - size.Height) / 2f);
             HudOverlay.DrawBalance(g, s, size, Balance, GameColor, ChatColor, Theme, HudOverlay.BalanceZoom);
             g.Restore(state);
-        }
-    }
-
-    /// <summary>Sidebar entry. A radio button underneath, so arrow keys and screen readers work as usual.</summary>
-    private sealed class NavButton : RadioButton
-    {
-        public NavButton()
-        {
-            AutoSize = false;
-            Size = new Size(144, 34);
-            Margin = new Padding(0, 0, 0, 2);
-            Cursor = Cursors.Hand;
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            bool hover = ClientRectangle.Contains(PointToClient(MousePosition));
-            g.Clear(Checked ? SystemColors.Window : hover ? SystemColors.ControlLight : SystemColors.Control);
-            int bar = Math.Max(3, Height / 11);
-            if (Checked) g.FillRectangle(SystemBrushes.Highlight, 0, Height / 4, bar, Height / 2);
-            var text = new Rectangle(bar * 4, 0, Width - bar * 4, Height);
-            TextRenderer.DrawText(g, Text, Font, text, Checked ? SystemColors.WindowText : SystemColors.ControlText,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -2, -2));
         }
     }
 
@@ -727,9 +730,17 @@ internal sealed class SettingsForm : Form
             int nameHeight = (int)Math.Round(20 * dpi);
             bool hover = ClientRectangle.Contains(PointToClient(MousePosition));
 
-            g.Clear(SystemColors.Window);
+            var p = Ui.P;
+            g.Clear(Parent?.BackColor ?? p.Back);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float radius = 8 * dpi;
+            using var outline = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), radius);
+            var clipState = g.Save();
+            g.SetClip(outline, CombineMode.Replace);
+            using (var surface = new SolidBrush(p.Control)) g.FillRectangle(surface, 0, 0, Width, Height);
             using (var backdrop = new SolidBrush(Color.FromArgb(58, 62, 70)))
                 g.FillRectangle(backdrop, 0, 0, Width, Height - nameHeight);
+            g.Restore(clipState);
 
             float s = HudScale * dpi;
             var size = new Size((int)Math.Round(HudLogicalWidth * s), (int)Math.Round(HudLogicalHeight * s));
@@ -742,14 +753,17 @@ internal sealed class SettingsForm : Form
             g.Restore(state);
 
             var name = new Rectangle(0, Height - nameHeight, Width, nameHeight);
-            if (Checked) g.FillRectangle(SystemBrushes.Highlight, name);
-            TextRenderer.DrawText(g, Text, Font, name, Checked ? SystemColors.HighlightText : SystemColors.WindowText,
+            TextRenderer.DrawText(g, Text, Font, name, Checked ? p.Accent : p.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
 
-            int line = Checked ? Math.Max(2, (int)Math.Round(2 * dpi)) : 1;
-            using var border = new Pen(Checked || hover ? SystemColors.Highlight : SystemColors.ControlDark, line) { Alignment = PenAlignment.Inset };
-            g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(name, -3, -3));
+            float line = Checked ? Math.Max(2f, 2f * dpi) : 1f;
+            using var border = new Pen(Checked ? p.Accent : hover ? p.Subtext : p.Border, line);
+            g.DrawPath(border, outline);
+            if (Focused && ShowFocusCues)
+            {
+                using var ring = new Pen(p.Accent, 1.5f) { DashStyle = DashStyle.Dot };
+                g.DrawPath(ring, outline);
+            }
         }
     }
 }

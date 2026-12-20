@@ -155,6 +155,9 @@ public sealed class AppConfig
     /// <summary>HUD outline: Theme (the theme's own), Pill, Rounded, Square or Cut. Unknown = Theme.</summary>
     public string Shape { get; set; } = nameof(HudShape.Theme);
 
+    /// <summary>Look of the Settings window and tray menu: System (follow Windows), Light or Dark.</summary>
+    public string AppTheme { get; set; } = nameof(AppThemeMode.System);
+
     /// <summary>How solid the HUD panel is, in percent (20-100). The themes used to sit around 87%.</summary>
     public int HudOpacity { get; set; } = DefaultHudOpacity;
     public const int DefaultHudOpacity = 90;
