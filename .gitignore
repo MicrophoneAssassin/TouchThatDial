@@ -12,3 +12,6 @@ publish/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local smoke-test script
+.smoke.ps1
