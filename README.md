@@ -75,6 +75,11 @@ changes the volume through its own software, or is its own sound card, may not s
 | **Mic Volume**    | Changes the default microphone's level                                    | Chat color, pointer follows the level |
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
+| **Audio Output**  | Steps through your speakers, headphones and other outputs in a list on the HUD. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
+
+**Audio Output** changes the Windows default output device. If you use a separate *default communications
+device* for voice chat, that one stays as it is; otherwise it moves along. Apps set to a specific output
+in their own settings or in Windows' Volume Mixer don't move.
 
 **Media Scrub** picks how to seek from the foreground app:
 
@@ -84,8 +89,8 @@ changes the volume through its own software, or is its own sound card, may not s
   flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.
 
 By default, pressing the knob always cycles to the next mode, so it can always get you back to ChatMix. Which
-modes the knob press and **Cycle Dial Mode** buttons step through is set in **Settings… → Dial modes**;
-the Mode Picker and **Dial Mode** in the tray menu always list every mode. To reset the balance to
+modes the knob press and **Cycle Dial Mode** buttons step through, and which ones the Mode Picker lists, is set
+in **Settings… → Dial modes**; **Dial Mode** in the tray menu always lists every mode. To reset the balance to
 center, use **Reset to Center** in the tray menu or assign the **Reset to Center** action to a dial
 button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the knob press resets to center
 in ChatMix and mutes in Master Volume. `"PassThrough"` leaves Mute to Windows in every mode. You can also pick
@@ -107,7 +112,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
-| Spotify Volume (click on / off) | Click once: the dial changes Spotify's volume (ChatMix, Master and Media modes; not Mic or App Volume). Click again to go back |
+| Spotify Volume (click on / off) | Click once: the dial changes Spotify's volume (ChatMix, Master and Media modes; not Mic, App Volume or Audio Output). Click again to go back |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the knob) to apply. It also applies itself after 5 idle seconds. The D100H preset assigns **Ctrl+Y** (its Redo button) to this |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%. The D100H preset assigns **Ctrl+V** (its top-left side button) to this |
@@ -162,7 +167,7 @@ from Start.
 - pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Minimal, Neon, Synthwave,
   Retro LCD, Terminal, Frosted Glass), a HUD shape, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
-- choose what pressing the knob does, and which modes it steps through;
+- choose what pressing the knob does, and which modes it and the Mode Picker offer;
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - set how far the dial turns to reach 100% Game or 100% Chat. Type the number of detents, or click
@@ -196,7 +201,8 @@ trailing commas are allowed.
   ],
   "ChordWindowMs": 400,            // both buttons must go down within this many ms (50-2000)
   "DialShortcutMaxGapMs": 0,       // a Ctrl+key whose key follows Ctrl within this many ms counts as the dial's side button, not your keyboard (0-200); 0 = off, D100H preset = 35
-  "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App; null = all modes
+  "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App | Output; null = all modes
+  "PickerModes": null,             // modes the Mode Picker lists (same names); null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume

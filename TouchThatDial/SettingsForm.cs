@@ -5,8 +5,9 @@ namespace TouchThatDial;
 
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
 /// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
+/// <param name="PickerModes">Modes the Mode Picker lists, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
-    List<DialMode>? CycleModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
+    List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
     WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme);
 
 /// <summary>
@@ -49,6 +50,8 @@ internal sealed class SettingsForm : Form
 
     private readonly Dictionary<DialMode, CheckBox> _modeBoxes = new();
     private readonly List<DialMode>? _savedCycle;
+    private readonly Dictionary<DialMode, CheckBox> _pickerBoxes = new();
+    private readonly List<DialMode>? _savedPicker;
 
     private readonly List<ButtonBinding> _buttons;
     private readonly List<ChordBinding> _chords;
@@ -178,30 +181,37 @@ internal sealed class SettingsForm : Form
 
         // ---- Dial modes ------------------------------------------------------------------
         _savedCycle = config.CycleModes;
-        var modeList = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 4, 0, 8) };
-        var included = config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
-        foreach (var mode in DialModes.All)
+        _savedPicker = config.PickerModes;
+        var modeList = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 4, 0, 8) };
+        CheckBox AddModeBox(Dictionary<DialMode, CheckBox> boxes, List<DialMode>? saved, DialMode mode, string text)
         {
             var box = new ModernCheckBox
             {
-                Text = DialModes.Name(mode), AutoSize = true, Checked = included.Contains(mode),
-                Margin = new Padding(3, 6, 3, 0),
+                Text = text, AccessibleName = $"{DialModes.Name(mode)}: {text}", AutoSize = true,
+                Checked = saved is not { Count: > 0 } || saved.Contains(mode), Margin = new Padding(12, 6, 3, 0),
             };
-            box.CheckedChanged += (_, _) => RefreshModeBoxes();
-            _modeBoxes[mode] = box;
-            modeList.Controls.Add(box);
+            box.CheckedChanged += (_, _) => RefreshModeBoxes(boxes);
+            boxes[mode] = box;
+            return box;
+        }
+        foreach (var mode in DialModes.All)
+        {
+            modeList.Controls.Add(new Label { Text = DialModes.Name(mode), AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
+            modeList.Controls.Add(AddModeBox(_modeBoxes, _savedCycle, mode, "Knob press"));
+            modeList.Controls.Add(AddModeBox(_pickerBoxes, _savedPicker, mode, "Mode Picker"));
             var about = Hint(DescribeMode(mode));
-            about.Margin = new Padding(20, 0, 3, 4);
+            about.Margin = new Padding(3, 0, 3, 4);
             modeList.Controls.Add(about);
+            modeList.SetColumnSpan(about, 3);
         }
         _wheelPress = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Anchor = AnchorStyles.Left };
         foreach (var press in WheelPresses) _wheelPress.Items.Add(DescribeWheelPress(press));
         _wheelPress.SelectedIndex = Math.Max(0, Array.IndexOf(WheelPresses, config.WheelPress));
-        AddPage("Dial modes", "Choose what pressing the knob does, and which modes it steps through.",
+        AddPage("Dial modes", "Choose what pressing the knob does, and where each mode shows up.",
             Row(Caption("Knob press / Mute key"), _wheelPress),
-            Heading("Modes to step through"),
+            Heading("Show each mode in"),
             modeList,
-            Hint("At least one mode stays on. Buttons set to Cycle Dial Mode use this list too. The Mode Picker and the tray menu always list every mode."));
+            Hint("Knob press also covers buttons set to Cycle Dial Mode. Each needs at least one mode. The tray menu always lists every mode."));
 
         // ---- Dial buttons ----------------------------------------------------------------
         _buttons = config.ButtonBindings.Select(b => new ButtonBinding { Key = b.Key, Action = b.Action, DialOnly = b.DialOnly }).ToList();
@@ -301,7 +311,8 @@ internal sealed class SettingsForm : Form
         RefreshColors();
         RefreshPerDetent();
         RefreshMeasure();
-        RefreshModeBoxes();
+        RefreshModeBoxes(_modeBoxes);
+        RefreshModeBoxes(_pickerBoxes);
         RebuildButtonRows();
         ((ModernNavButton)_nav.Controls[0]).Checked = true;
         ActiveControl = _nav.Controls[0];
@@ -371,6 +382,7 @@ internal sealed class SettingsForm : Form
         DialMode.Mic => "Changes the default microphone's level.",
         DialMode.Media => "Seeks back and forward in the current player.",
         DialMode.App => "Changes only the volume of the app in front.",
+        DialMode.Output => "Switches Windows between your speakers, headphones and other outputs.",
         _ => "",
     };
 
@@ -474,21 +486,21 @@ internal sealed class SettingsForm : Form
 
     // ---- Dial modes ------------------------------------------------------------------------
 
-    /// <summary>Locks the last ticked mode so the switcher can never be left empty.</summary>
-    private void RefreshModeBoxes()
+    /// <summary>Locks the last ticked mode so the list can never be left empty.</summary>
+    private static void RefreshModeBoxes(Dictionary<DialMode, CheckBox> boxes)
     {
-        var on = _modeBoxes.Values.Where(b => b.Checked).ToList();
-        foreach (var box in _modeBoxes.Values) box.Enabled = !(on.Count == 1 && box.Checked);
+        int on = boxes.Values.Count(b => b.Checked);
+        foreach (var box in boxes.Values) box.Enabled = !(on == 1 && box.Checked);
     }
 
     /// <summary>
     /// The ticked modes, keeping any order hand-set in config.json (newly ticked modes go at the end).
     /// null when every mode is ticked in the default order, so future modes join automatically.
     /// </summary>
-    private List<DialMode>? ChosenCycle()
+    private static List<DialMode>? ChosenModes(Dictionary<DialMode, CheckBox> boxes, List<DialMode>? saved)
     {
-        var on = DialModes.All.Where(m => _modeBoxes[m].Checked).ToHashSet();
-        var order = (_savedCycle ?? new List<DialMode>()).Where(on.Contains).ToList();
+        var on = DialModes.All.Where(m => boxes[m].Checked).ToHashSet();
+        var order = (saved ?? new List<DialMode>()).Where(on.Contains).ToList();
         order.AddRange(DialModes.All.Where(m => on.Contains(m) && !order.Contains(m)));
         return order.SequenceEqual(DialModes.All) ? null : order;
     }
@@ -612,7 +624,7 @@ internal sealed class SettingsForm : Form
     {
         if (_measuring) FinishMeasuring(apply: true);
         StopLearning("");
-        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenCycle(), _buttons, _chords, _opacity.Value,
+        _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenModes(_modeBoxes, _savedCycle), ChosenModes(_pickerBoxes, _savedPicker), _buttons, _chords, _opacity.Value,
             WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex)));
         Close();
     }

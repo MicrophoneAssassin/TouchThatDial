@@ -26,6 +26,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _pollTimer;
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
     private readonly System.Windows.Forms.Timer _pickerTimeout = new() { Interval = 5_000 }; // idle picker confirms itself
+    private readonly System.Windows.Forms.Timer _outputTimer = new() { Interval = 800 }; // switch once the dial rests
+    private IReadOnlyList<OutputDevice>? _outputs; // non-null while a turn is waiting to be applied
+    private int _outputIndex;
     private bool _pickerActive;
     private bool _pickerStuck; // opened by a tap rather than a hold
     private int _pickerIndex;
@@ -60,6 +63,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _learnTimeout.Tick += (_, _) => FinishLearn(null, timedOut: true);
         _pickerTimeout.Tick += (_, _) => FinishPicker();
+        _outputTimer.Tick += (_, _) => ApplyOutput(announce: true);
 
         _hotKey = new HotKeyWindow();
         _hotKey.Pressed += ToggleBypass;
@@ -237,6 +241,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (spotify.Level < 0) _hud.ShowMessage("SPOTIFY VOLUME", "Spotify isn't playing audio", AlertAccent);
                 else _hud.ShowMessage("SPOTIFY VOLUME", $"{spotify.Level}%", AppAccent);
                 break;
+            case DialAction.OutputNext:
+            case DialAction.OutputPrevious:
+                StepOutput(action == DialAction.OutputNext ? 1 : -1);
+                break;
             case DialAction.MicUp:
             case DialAction.MicDown:
                 int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
@@ -280,6 +288,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
     private static Color AppAccent => HudOverlay.Theme.AppAccent;
+    private static Color OutputAccent => HudOverlay.Theme.ActiveAccent;
     private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
 
     private void OnButtonPressed(ButtonAction action)
@@ -321,6 +330,53 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else if (_hook.Mode == DialMode.ChatMix) ShowBalanceHud(force: false);
     }
 
+    // ---- Audio Output mode --------------------------------------------------------------
+
+    /// <summary>Highlights the next / previous output. Windows only switches once the dial rests, so passing over a device doesn't select it.</summary>
+    private void StepOutput(int direction)
+    {
+        _outputTimer.Stop();
+        if (_outputs is null)
+        {
+            try { (_outputs, _outputIndex) = OutputSwitcher.List(); }
+            catch (Exception ex) { Log.Write("Listing output devices failed", ex); }
+        }
+        if (_outputs is null || _outputs.Count == 0)
+        {
+            _outputs = null;
+            _hud.ShowMessage("AUDIO OUTPUT", "No output device found", AlertAccent);
+            return;
+        }
+
+        int count = _outputs.Count;
+        _outputIndex = _outputIndex < 0 ? 0 : (_outputIndex + direction + count) % count;
+        int top = Math.Clamp(_outputIndex - HudOverlay.PickerVisibleRows / 2, 0, Math.Max(0, count - HudOverlay.PickerVisibleRows));
+        _hud.ShowList("AUDIO OUTPUT", _outputs.Select(d => d.Name).ToList(), _outputIndex, top, OutputAccent);
+        _outputTimer.Start();
+    }
+
+    /// <summary>Switches Windows to the highlighted output (a no-op if none is waiting).</summary>
+    private void ApplyOutput(bool announce)
+    {
+        _outputTimer.Stop();
+        if (_outputs is null) return;
+        var device = _outputs[_outputIndex];
+        _outputs = null;
+        try
+        {
+            OutputSwitcher.SetDefault(device.Id);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Switching output to {device.Name} failed", ex);
+            _hud.ShowMessage("AUDIO OUTPUT", $"Couldn't switch to {device.Name}", AlertAccent);
+            return;
+        }
+        SafePoll(); // give apps on the new device the ChatMix blend right away
+        UpdateIndicators();
+        if (announce && _config.ShowHud) _hud.ShowMessage("AUDIO OUTPUT", device.Name, OutputAccent);
+    }
+
     // ---- Mode picker (hold a ModePicker button and turn the dial) ------------------------
 
     private void OnPickerInput(PickerSignal signal)
@@ -330,9 +386,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         switch (signal)
         {
             case PickerSignal.Open:
+                ApplyOutput(announce: false); // don't let its message cover the picker
                 _pickerActive = true;
                 _pickerStuck = false;
-                _pickerIndex = Math.Max(0, order.ToList().IndexOf(_hook.Mode));
+                _pickerIndex = order.ToList().IndexOf(_hook.Mode); // -1 (no highlight) if the current mode isn't listed
                 _pickerTop = 0;
                 RestartPickerTimeout();
                 ShowPicker();
@@ -340,7 +397,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case PickerSignal.Next:
             case PickerSignal.Previous:
                 if (!_pickerActive) return;
-                _pickerIndex = (_pickerIndex + (signal == PickerSignal.Next ? 1 : -1) + order.Count) % order.Count;
+                _pickerIndex = signal == PickerSignal.Next ? (_pickerIndex + 1) % order.Count
+                    : _pickerIndex <= 0 ? order.Count - 1 : _pickerIndex - 1;
                 RestartPickerTimeout();
                 ShowPicker();
                 break;
@@ -383,7 +441,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pickerActive = false;
         _hook.ClosePicker();
         var order = PickerOrder;
-        SetMode(order[Math.Clamp(_pickerIndex, 0, order.Count - 1)], announce: true);
+        // Nothing highlighted: the current mode isn't listed and the dial wasn't turned, so stay in it.
+        SetMode(_pickerIndex < 0 ? _hook.Mode : order[Math.Min(_pickerIndex, order.Count - 1)], announce: true);
     }
 
     private void CancelPicker()
@@ -393,8 +452,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.ClosePicker();
     }
 
-    /// <summary>The Mode Picker always lists every mode; the switcher checkboxes in Settings don't shorten it.</summary>
-    private static IReadOnlyList<DialMode> PickerOrder => DialModes.All;
+    private IReadOnlyList<DialMode> PickerOrder => _config.PickerModes is { Count: > 0 } list ? list : DialModes.All;
 
     private IReadOnlyList<DialMode> CycleOrder => _config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
 
@@ -413,6 +471,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void SetMode(DialMode mode, bool announce)
     {
         if (mode == DialMode.App) _appLevel = -1; // a different app may be in front by now
+        ApplyOutput(announce: false); // leaving Audio Output mode keeps the highlighted device
         _hook.Mode = mode;
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
@@ -434,6 +493,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (mode == DialMode.App)
         {
             _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{CyclePosition(mode)}", AppAccent);
+            return;
+        }
+        if (mode == DialMode.Output)
+        {
+            string output = OutputSwitcher.CurrentName() ?? "no output device";
+            _hud.ShowMessage("AUDIO OUTPUT MODE", $"{output}{CyclePosition(mode)}", OutputAccent);
             return;
         }
         if (mode == DialMode.Mic)
@@ -633,6 +698,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void ToggleBypass()
     {
         CancelPicker();
+        ApplyOutput(announce: false);
         _bypassed = !_bypassed;
         _hook.Bypassed = _bypassed;
         UpdateIndicators();
@@ -762,6 +828,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.HudOpacity = result.Opacity;
                 config.AppTheme = result.AppTheme.ToString();
                 config.CycleModes = result.CycleModes;
+                config.PickerModes = result.PickerModes;
                 config.ButtonBindings = result.Buttons;
                 config.ChordBindings = result.Chords;
                 config.WheelPress = result.WheelPress;
@@ -910,10 +977,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         bool mic = _hook.EffectiveMode == DialMode.Mic;
         bool media = _hook.EffectiveMode == DialMode.Media;
         bool appMode = _hook.EffectiveMode == DialMode.App;
+        bool output = _hook.EffectiveMode == DialMode.Output;
+        string outputName = output ? OutputSwitcher.CurrentName() ?? "none" : "";
         if (mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
         _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
             : media ? "Media Scrub mode"
             : appMode ? "App Volume mode"
+            : output ? $"Output: {outputName.Replace("&", "&&")} — Audio Output mode"
             : mic ? $"Mic volume: {(_micLevel >= 0 ? _micLevel + "%" : "n/a")} — Mic Volume mode"
             : master ? $"Balance: {balance} — Master Volume mode"
             : $"Balance: {balance}";
@@ -926,6 +996,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ? $"Touch That Dial — paused\n{balance}"
             : media ? "Touch That Dial — Media Scrub mode"
             : appMode ? "Touch That Dial — App Volume mode"
+            : output ? $"Touch That Dial — Audio Output mode\n{outputName}"
             : mic ? $"Touch That Dial — Mic Volume mode\n{(_micLevel >= 0 ? _micLevel + "%" : "n/a")}"
             : master ? $"Touch That Dial — Master Volume mode\n{balance}"
             : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
@@ -933,7 +1004,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var old = _icon;
         int volumeLevel = master ? _mixer.GetMasterLevel() : appMode ? _appLevel : -1;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode, volumeLevel);
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode, volumeLevel, output);
         _tray.Icon = _icon;
         old?.Dispose();
     }
@@ -1003,6 +1074,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         SystemEvents.SessionEnding -= OnSessionEnding;
         _pollTimer.Stop();
         _learnTimeout.Stop();
+        _outputTimer.Stop();
 
         _devicePage?.BoundDialog?.Close();
         _settingsForm?.Close();
@@ -1024,6 +1096,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pollTimer.Dispose();
         _learnTimeout.Dispose();
         _pickerTimeout.Dispose();
+        _outputTimer.Dispose();
         _icon?.Dispose();
     }
 

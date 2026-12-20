@@ -100,7 +100,7 @@ internal sealed class HudOverlay : Form
         Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
 
     /// <summary>Most rows the list HUD shows at once; longer lists scroll to keep the selection visible.</summary>
-    public const int PickerVisibleRows = 5;
+    public const int PickerVisibleRows = 10;
     private const int ListRowHeight = 32;
 
     /// <summary>A vertical list with one highlighted row, scrolled so rows [top, top + visible) show.</summary>

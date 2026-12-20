@@ -6,7 +6,8 @@ namespace TouchThatDial;
 /// <summary>Draws the tray icon: a little knob whose pointer follows the balance.</summary>
 internal static class TrayIconRenderer
 {
-    public static Icon Create(int balance, bool bypassed, bool masterMode, int micLevel = -1, bool mediaMode = false, bool appMode = false, int volumeLevel = -1)
+    public static Icon Create(int balance, bool bypassed, bool masterMode, int micLevel = -1, bool mediaMode = false, bool appMode = false, int volumeLevel = -1,
+        bool outputMode = false)
     {
         // Master and App Volume modes: the pointer sweeps with the level, like Mic mode.
         bool levelKnob = (masterMode || appMode) && volumeLevel >= 0;
@@ -47,8 +48,14 @@ internal static class TrayIconRenderer
                 : balance < 0 ? HudOverlay.TrayGame
                 : balance > 0 ? HudOverlay.TrayChat
                 : theme.IconPointer;
+            if (outputMode && !bypassed) pointer = theme.IconPointer;
+            // Audio Output mode: two pointers, like a selector switch. There is no level to show.
+            double[] angles = outputMode ? new[] { -Math.PI * 3 / 4, -Math.PI / 4 } : new[] { angle };
             using (var pen = new Pen(pointer, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
+            {
+                foreach (double a in angles)
+                    g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(a) * r), cy + (float)(Math.Sin(a) * r));
+            }
 
             if (bypassed)
             {

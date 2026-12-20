@@ -16,6 +16,8 @@ public enum DialMode
     Media,
     /// <summary>Volume of the foreground app only (its Windows Volume Mixer slider).</summary>
     App,
+    /// <summary>Choose the Windows default output device.</summary>
+    Output,
 }
 
 internal static class DialModes
@@ -29,6 +31,7 @@ internal static class DialModes
         DialMode.Mic => "Mic Volume",
         DialMode.Media => "Media Scrub",
         DialMode.App => "App Volume",
+        DialMode.Output => "Audio Output",
         _ => mode.ToString(),
     };
 }
@@ -243,6 +246,9 @@ public sealed class AppConfig
     /// </summary>
     public List<DialMode>? CycleModes { get; set; }
 
+    /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode.</summary>
+    public List<DialMode>? PickerModes { get; set; }
+
     /// <summary>Also treat Shift + turn as Master Volume (off by default; the dial buttons replace it).</summary>
     public bool ShiftForMasterVolume { get; set; }
 
@@ -303,6 +309,8 @@ public sealed class AppConfig
             .ToList();
         CycleModes = CycleModes?.Where(Enum.IsDefined).Distinct().ToList();
         if (CycleModes is { Count: 0 }) CycleModes = null;
+        PickerModes = PickerModes?.Where(Enum.IsDefined).Distinct().ToList();
+        if (PickerModes is { Count: 0 }) PickerModes = null;
     }
 
     private static List<string> CleanList(List<string>? list) =>

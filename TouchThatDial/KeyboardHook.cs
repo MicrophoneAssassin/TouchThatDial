@@ -19,6 +19,8 @@ internal enum DialAction
     AppDown,
     SpotifyUp,
     SpotifyDown,
+    OutputNext,
+    OutputPrevious,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -383,9 +385,9 @@ internal sealed class KeyboardHook : IDisposable
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
                 return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
 
-            // Spotify volume switched on: turning changes Spotify's volume, in every mode except Mic and App Volume
-            // (those keep the dial). The wheel press is swallowed meanwhile.
-            if (_spotifyOn && EffectiveMode is not (DialMode.Mic or DialMode.App))
+            // Spotify volume switched on: turning changes Spotify's volume, in every mode except Mic, App Volume and
+            // Audio Output (those keep the dial). The wheel press is swallowed meanwhile.
+            if (_spotifyOn && EffectiveMode is not (DialMode.Mic or DialMode.App or DialMode.Output))
             {
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
                 return (IntPtr)1;
@@ -409,6 +411,13 @@ internal sealed class KeyboardHook : IDisposable
             {
                 // App Volume mode: turning scales the foreground app; the wheel press (Mute) is swallowed.
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.AppUp : DialAction.AppDown);
+                return (IntPtr)1;
+            }
+
+            if (EffectiveMode == DialMode.Output)
+            {
+                // Audio Output mode: turning steps through the devices; the wheel press (Mute) is swallowed.
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.OutputNext : DialAction.OutputPrevious);
                 return (IntPtr)1;
             }
 
