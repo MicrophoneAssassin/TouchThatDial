@@ -246,7 +246,8 @@ internal sealed class KeyboardHook : IDisposable
         if (LogKeys)
         {
             string gapNote = modGap is uint g ? $", +{g}ms after modifier{(fromDial && !injected ? " → dial" : "")}" : "";
-            string line = $"Key {(keyDown ? "DOWN" : "up  ")} @{data.time}ms: {(Keys)vk} (vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")}{gapNote})";
+            string line = $"Key {(keyDown ? "DOWN" : "up  ")} @{data.time}ms: {(Keys)vk} " +
+                          $"(vk 0x{vk:X2}, scan 0x{data.scanCode:X2}, flags 0x{data.flags:X2}{(injected ? ", injected" : "")}{gapNote})";
             _ui.Post(_ => Log.Write(line), null); // file I/O off the hook path
         }
 
@@ -400,31 +401,18 @@ internal sealed class KeyboardHook : IDisposable
                 return (IntPtr)1;
             }
 
-            if (EffectiveMode == DialMode.Media)
+            // Modes where turning does one thing. The wheel press (Mute) is swallowed: it has no action of its own here.
+            (DialAction Up, DialAction Down)? turn = EffectiveMode switch
             {
-                // Turning seeks; the wheel press (Mute) was already handled by the cycle check above.
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MediaForward : DialAction.MediaBack);
-                return (IntPtr)1;
-            }
-
-            if (EffectiveMode == DialMode.App)
+                DialMode.Media => (DialAction.MediaForward, DialAction.MediaBack),
+                DialMode.App => (DialAction.AppUp, DialAction.AppDown),
+                DialMode.Output => (DialAction.OutputNext, DialAction.OutputPrevious),
+                DialMode.Mic => (DialAction.MicUp, DialAction.MicDown),
+                _ => null,
+            };
+            if (turn is (var up, var down))
             {
-                // App Volume mode: turning scales the foreground app; the wheel press (Mute) is swallowed.
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.AppUp : DialAction.AppDown);
-                return (IntPtr)1;
-            }
-
-            if (EffectiveMode == DialMode.Output)
-            {
-                // Audio Output mode: turning steps through the devices; the wheel press (Mute) is swallowed.
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.OutputNext : DialAction.OutputPrevious);
-                return (IntPtr)1;
-            }
-
-            if (EffectiveMode == DialMode.Mic)
-            {
-                // Mic mode: turning scales the capture level; the wheel press (Mute) is swallowed (no mute toggle).
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.MicUp : DialAction.MicDown);
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? up : down);
                 return (IntPtr)1;
             }
 

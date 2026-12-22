@@ -29,6 +29,8 @@ internal sealed class HudOverlay : Form
     public const float BalanceZoom = 1.2f;
 
     private const int ListWidth = 460;
+    private const int SidePadding = 30; // panel edge to the label / value block
+    private const int TrackGap = 14;    // label / value block to the track
     private const int FadeIntervalMs = 15;
 
     private readonly System.Windows.Forms.Timer _holdTimer = new();
@@ -90,10 +92,17 @@ internal sealed class HudOverlay : Form
 
     // ---- Public API -----------------------------------------------------------
 
-    public void ShowBalance(int balance)
-    {
+    /// <summary>The Game / Chat crossfade.</summary>
+    public void ShowBalance(int balance) =>
         Render((g, s, size) => DrawBalance(g, s, size, balance, GameAccent, ChatAccent, Theme, BalanceZoom));
-    }
+
+    /// <summary>A 0–100 level (mic, app, master volume) as a filled bar, styled like the ChatMix HUD.</summary>
+    public void ShowLevel(string label, string? caption, int level, Color accent) =>
+        Render((g, s, size) => DrawLevel(g, s, size, label, caption, level, accent, Theme, BalanceZoom));
+
+    /// <summary>A media seek: the jump on the left, the track position (or direction) on the right.</summary>
+    public void ShowScrub(ScrubResult scrub, Color accent) =>
+        Render((g, s, size) => DrawScrub(g, s, size, scrub, accent, Theme, BalanceZoom));
 
     /// <summary>Mode / status notification.</summary>
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
@@ -108,7 +117,8 @@ internal sealed class HudOverlay : Form
     {
         int rows = Math.Min(items.Count, PickerVisibleRows);
         int logicalHeight = 66 + rows * ListRowHeight;
-        Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme), holdMs, logicalHeight, ListWidth);
+        Render((g, s, size) => DrawList(g, s, size, title, items, selected, top, rows, accent, Theme),
+            holdMs, logicalHeight, ListWidth);
     }
 
     // ---- Rendering --------------------------------------------------------------
@@ -309,18 +319,15 @@ internal sealed class HudOverlay : Form
         s *= zoom;
 
         float w = size.Width, h = size.Height;
-        float pad = 30 * s;
+        float pad = SidePadding * s;
         float sideWidth = 84 * s;
+        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", $"{ChatMix.Percent(game)}%", game, gameAccent,
+            StringAlignment.Near, s, theme);
+        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", $"{ChatMix.Percent(chat)}%", chat, chatAccent,
+            StringAlignment.Far, s, theme);
 
-        using var labelFont = new Font(theme.FontFamily, theme.LabelFontSize * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var valueFont = new Font(theme.NumberFontFamily, 19f * s, theme.NumberFontStyle, GraphicsUnit.Pixel);
-
-        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), "GAME", game, gameAccent, StringAlignment.Near, labelFont, valueFont, s, theme);
-        DrawSide(g, new RectangleF(w - pad - sideWidth, 0, sideWidth, h), "CHAT", chat, chatAccent, StringAlignment.Far, labelFont, valueFont, s, theme);
-
-        // Track
-        float left = pad + sideWidth + 14 * s;
-        float right = w - pad - sideWidth - 14 * s;
+        float left = pad + sideWidth + TrackGap * s;
+        float right = w - pad - sideWidth - TrackGap * s;
         float cx = (left + right) / 2f;
         float cy = h / 2f;
         float half = (right - left) / 2f;
@@ -329,86 +336,215 @@ internal sealed class HudOverlay : Form
 
         if (theme.TrackStyle == HudTrackStyle.Blocks)
         {
-            DrawBlockTrack(g, s, left, right, cx, cy, thumbX, balance, accent, theme);
-            DrawScanlines(g, panelScale, size, theme);
-            return;
+            DrawSegments(g, s, left, right, cy, count: 24, accent, theme, mid =>
+                balance != 0 && (balance < 0 ? mid >= thumbX && mid <= cx : mid <= thumbX && mid >= cx));
+            DrawCenterTick(g, s, cx, cy, 12 * s, theme);
+            DrawBlockThumb(g, s, thumbX, cy, theme);
         }
-
-        float trackWidth = theme.TrackWidth * s;
-        using (var track = new Pen(theme.Track, trackWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-            g.DrawLine(track, left, cy, right, cy);
-
-        if (balance != 0)
+        else
         {
-            using var fillPen = new Pen(accent, trackWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawLine(fillPen, cx, cy, thumbX, cy);
-        }
+            DrawLine(g, theme.Track, theme.TrackWidth * s, left, right, cy);
+            if (balance != 0) DrawLine(g, accent, theme.TrackWidth * s, cx, thumbX, cy);
+            DrawCenterTick(g, s, cx, cy, 10 * s, theme);
 
-        // Centre detent tick
-        using (var tick = new Pen(theme.Tick, 2 * s))
-            g.DrawLine(tick, cx, cy - 10 * s, cx, cy + 10 * s);
-
-        // Thumb with soft glow
-        float glowR = 13 * s, thumbR = 8 * s;
-        using (var glow = new SolidBrush(Color.FromArgb(balance == 0 ? 40 : 70, accent)))
-            g.FillEllipse(glow, thumbX - glowR, cy - glowR, glowR * 2, glowR * 2);
-        using (var thumb = new SolidBrush(theme.Thumb))
-            g.FillEllipse(thumb, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
-        if (balance != 0)
-        {
-            using var ring = new Pen(accent, 2.5f * s);
-            g.DrawEllipse(ring, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
-        }
-        else if (theme.ThumbOutline is Color outline)
-        {
-            using var ring = new Pen(outline, 1.5f * s);
-            g.DrawEllipse(ring, thumbX - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
+            // Centered, the thumb is quieter: a fainter glow, and no ring unless the theme outlines it.
+            if (balance != 0) DrawThumb(g, s, thumbX, cy, accent, glowAlpha: 70, ring: accent, ringWidth: 2.5f, theme);
+            else DrawThumb(g, s, thumbX, cy, accent, glowAlpha: 40, ring: theme.ThumbOutline, ringWidth: 1.5f, theme);
         }
 
         DrawScanlines(g, panelScale, size, theme);
     }
 
-    /// <summary>Segmented bar (LCD / terminal look): unlit segments, lit ones from center to the thumb.</summary>
-    private static void DrawBlockTrack(Graphics g, float s, float left, float right, float cx, float cy, float thumbX,
-        int balance, Color accent, HudTheme theme)
+    /// <summary>A label above a value, at one end of the HUD. The value fades toward grey as <paramref name="emphasis"/> (0–1) drops.</summary>
+    private static void DrawSide(Graphics g, RectangleF area, string label, string value, float emphasis, Color accent,
+        StringAlignment align, float s, HudTheme theme)
     {
-        const int segments = 24;
-        float segW = (right - left) / segments;
-        float gap = Math.Max(1f, 2f * s);
-        float segH = 10 * s;
-        using var unlit = new SolidBrush(theme.Track);
-        using var lit = new SolidBrush(accent);
-        for (int i = 0; i < segments; i++)
-        {
-            float x = left + i * segW;
-            float mid = x + segW / 2;
-            bool on = balance != 0 && (balance < 0 ? mid >= thumbX && mid <= cx : mid <= thumbX && mid >= cx);
-            g.FillRectangle(on ? lit : unlit, x + gap / 2, cy - segH / 2, segW - gap, segH);
-        }
+        using var labelFont = new Font(theme.FontFamily, theme.LabelFontSize * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var valueFont = new Font(theme.NumberFontFamily, 19f * s, theme.NumberFontStyle, GraphicsUnit.Pixel);
+        using var format = OneLine(align);
 
-        using (var tick = new Pen(theme.Tick, 2 * s))
-            g.DrawLine(tick, cx, cy - 12 * s, cx, cy + 12 * s);
-
-        using var thumb = new SolidBrush(theme.Thumb);
-        g.FillRectangle(thumb, thumbX - 2.5f * s, cy - 12 * s, 5 * s, 24 * s);
-    }
-
-    private static void DrawSide(Graphics g, RectangleF area, string label, float volume, Color accent,
-        StringAlignment align, Font labelFont, Font valueFont, float s, HudTheme theme)
-    {
-        using var format = new StringFormat { Alignment = align, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         float cy = area.Height / 2f;
-
         var labelRect = new RectangleF(area.X, cy - 21 * s, area.Width, 16 * s);
         var valueRect = new RectangleF(area.X, cy - 6 * s, area.Width, 26 * s);
 
-        // Attenuated side fades toward grey so the dominant side pops.
-        int valueAlpha = 110 + (int)(145 * volume);
+        int valueAlpha = 110 + (int)(145 * emphasis);
         using var labelBrush = new SolidBrush(accent);
         using var valueBrush = new SolidBrush(Color.FromArgb(valueAlpha * theme.ValueText.A / 255, theme.ValueText));
         g.DrawString(label, labelFont, labelBrush, labelRect, format);
-        DrawText(g, $"{ChatMix.Percent(volume)}%", valueFont, valueBrush, valueRect, format, s, theme);
+        DrawText(g, value, valueFont, valueBrush, valueRect, format, s, theme);
     }
+
+    /// <summary>Single-line text, vertically centred, cut off with "…" if it doesn't fit.</summary>
+    private static StringFormat OneLine(StringAlignment align) => new()
+    {
+        Alignment = align,
+        LineAlignment = StringAlignment.Center,
+        FormatFlags = StringFormatFlags.NoWrap,
+        Trimming = StringTrimming.EllipsisCharacter,
+    };
+
+    // ---- Track parts --------------------------------------------------------------
+
+    /// <summary>A horizontal line with round ends: the track, or the filled part of it.</summary>
+    private static void DrawLine(Graphics g, Color color, float width, float x1, float x2, float cy)
+    {
+        using var pen = new Pen(color, width) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, x1, cy, x2, cy);
+    }
+
+    private static void DrawCenterTick(Graphics g, float s, float cx, float cy, float reach, HudTheme theme)
+    {
+        using var tick = new Pen(theme.Tick, 2 * s);
+        g.DrawLine(tick, cx, cy - reach, cx, cy + reach);
+    }
+
+    /// <summary>Round thumb with a soft glow and an optional ring.</summary>
+    private static void DrawThumb(Graphics g, float s, float x, float cy, Color accent, int glowAlpha, Color? ring,
+        float ringWidth, HudTheme theme)
+    {
+        float glowR = 13 * s, thumbR = 8 * s;
+        using var glow = new SolidBrush(Color.FromArgb(glowAlpha, accent));
+        using var thumb = new SolidBrush(theme.Thumb);
+        g.FillEllipse(glow, x - glowR, cy - glowR, glowR * 2, glowR * 2);
+        g.FillEllipse(thumb, x - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
+        if (ring is not Color ringColor) return;
+        using var ringPen = new Pen(ringColor, ringWidth * s);
+        g.DrawEllipse(ringPen, x - thumbR, cy - thumbR, thumbR * 2, thumbR * 2);
+    }
+
+    /// <summary>Segmented bar (LCD / terminal look). <paramref name="isLit"/> gets the x of each segment's middle.</summary>
+    private static void DrawSegments(Graphics g, float s, float left, float right, float cy, int count, Color accent,
+        HudTheme theme, Func<float, bool> isLit)
+    {
+        float width = (right - left) / count;
+        float gap = Math.Max(1f, 2f * s);
+        float height = 10 * s;
+        using var unlit = new SolidBrush(theme.Track);
+        using var lit = new SolidBrush(accent);
+        for (int i = 0; i < count; i++)
+        {
+            float x = left + i * width;
+            g.FillRectangle(isLit(x + width / 2) ? lit : unlit, x + gap / 2, cy - height / 2, width - gap, height);
+        }
+    }
+
+    /// <summary>The segmented bar's thumb: an upright block.</summary>
+    private static void DrawBlockThumb(Graphics g, float s, float x, float cy, HudTheme theme)
+    {
+        using var thumb = new SolidBrush(theme.Thumb);
+        g.FillRectangle(thumb, x - 2.5f * s, cy - 12 * s, 5 * s, 24 * s);
+    }
+
+    // ---- Level and scrub HUDs ---------------------------------------------------
+
+    /// <summary>Draws the level HUD: label and percent on the left, a bar filled from the left on the right.</summary>
+    internal static void DrawLevel(Graphics g, float s, Size size, string label, string? caption, int level, Color accent,
+        HudTheme theme, float zoom = 1f)
+    {
+        DrawPill(g, s, size, theme);
+        float panelScale = s;
+        s *= zoom;
+        float frac = Math.Clamp(level, 0, 100) / 100f;
+
+        var (left, right, cy) = DrawLeftSide(g, s, size, label, $"{level}%", 0.35f + 0.65f * frac, accent, theme);
+        cy = DrawCaption(g, s, left, right, cy, caption, theme);
+        DrawFillTrack(g, s, left, right, cy, frac, accent, theme);
+        DrawScanlines(g, panelScale, size, theme);
+    }
+
+    /// <summary>Draws the scrub HUD: the jump on the left, then the track position, or arrows if it isn't known.</summary>
+    internal static void DrawScrub(Graphics g, float s, Size size, ScrubResult scrub, Color accent, HudTheme theme,
+        float zoom = 1f)
+    {
+        DrawPill(g, s, size, theme);
+        float panelScale = s;
+        s *= zoom;
+
+        string label = string.IsNullOrEmpty(scrub.App) ? "SCRUB" : scrub.App.ToUpperInvariant();
+        string value = scrub.Seconds > 0
+            ? $"{(scrub.Forward ? "+" : "−")}{scrub.Seconds}s"
+            : scrub.Forward ? "FWD" : "BACK";
+        var (left, right, cy) = DrawLeftSide(g, s, size, label, value, 1f, accent, theme);
+
+        if (scrub.Position is TimeSpan pos && scrub.Duration is TimeSpan dur && dur > TimeSpan.Zero)
+        {
+            float frac = (float)Math.Clamp(pos.TotalSeconds / dur.TotalSeconds, 0, 1);
+            cy = DrawCaption(g, s, left, right, cy, $"{FormatTime(pos)}  /  {FormatTime(dur)}", theme);
+            DrawFillTrack(g, s, left, right, cy, frac, accent, theme);
+        }
+        else
+        {
+            DrawChevrons(g, s, left, right, cy, scrub.Forward, accent, theme);
+        }
+        DrawScanlines(g, panelScale, size, theme);
+    }
+
+    /// <summary>The left label / value block. Returns the track's horizontal span and the vertical centre.</summary>
+    private static (float Left, float Right, float Cy) DrawLeftSide(Graphics g, float s, Size size, string label,
+        string value, float emphasis, Color accent, HudTheme theme)
+    {
+        float w = size.Width, h = size.Height;
+        float pad = SidePadding * s;
+        float sideWidth = 96 * s;
+        DrawSide(g, new RectangleF(pad, 0, sideWidth, h), label, value, emphasis, accent, StringAlignment.Near, s, theme);
+        return (pad + sideWidth + TrackGap * s, w - pad - 10 * s, h / 2f);
+    }
+
+    /// <summary>Small text centred above the track; returns the track's (lowered) centre line.</summary>
+    private static float DrawCaption(Graphics g, float s, float left, float right, float cy, string? caption, HudTheme theme)
+    {
+        if (string.IsNullOrEmpty(caption)) return cy;
+        using var font = new Font(theme.FontFamily, 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(theme.DetailText);
+        using var format = OneLine(StringAlignment.Center);
+        g.DrawString(caption, font, brush, new RectangleF(left, cy - 24 * s, right - left, 18 * s), format);
+        return cy + 8 * s;
+    }
+
+    /// <summary>A track filled from the left edge to <paramref name="frac"/>, in the theme's track style.</summary>
+    private static void DrawFillTrack(Graphics g, float s, float left, float right, float cy, float frac, Color accent,
+        HudTheme theme)
+    {
+        float x = left + frac * (right - left);
+
+        if (theme.TrackStyle == HudTrackStyle.Blocks)
+        {
+            DrawSegments(g, s, left, right, cy, count: 20, accent, theme, mid => frac > 0 && mid <= x);
+            DrawBlockThumb(g, s, x, cy, theme);
+            return;
+        }
+
+        DrawLine(g, theme.Track, theme.TrackWidth * s, left, right, cy);
+        if (frac > 0) DrawLine(g, accent, theme.TrackWidth * s, left, x, cy);
+        DrawThumb(g, s, x, cy, accent, glowAlpha: 70, ring: accent, ringWidth: 2.5f, theme);
+    }
+
+    /// <summary>A row of arrows pointing the seek direction, brightest at the leading end.</summary>
+    private static void DrawChevrons(Graphics g, float s, float left, float right, float cy, bool forward, Color accent,
+        HudTheme theme)
+    {
+        const int count = 5;
+        float size = 11 * s, spacing = 20 * s;
+        float total = (count - 1) * spacing;
+        float start = (left + right) / 2f - total / 2f;
+        for (int i = 0; i < count; i++)
+        {
+            float x = start + i * spacing;
+            int lead = forward ? i : count - 1 - i; // 0 = trailing, count-1 = leading
+            int alpha = 50 + lead * 205 / (count - 1);
+            using var brush = new SolidBrush(Color.FromArgb(alpha * accent.A / 255, accent));
+            float d = forward ? 1 : -1;
+            g.FillPolygon(brush, new[]
+            {
+                new PointF(x + d * size * 0.6f, cy),
+                new PointF(x - d * size * 0.4f, cy - size * 0.8f),
+                new PointF(x - d * size * 0.4f, cy + size * 0.8f),
+            });
+        }
+    }
+
+    private static string FormatTime(TimeSpan t) =>
+        t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
 
     private static void DrawMessage(Graphics g, float s, Size size, string title, string detail, Color accent,
         HudTheme theme)
@@ -417,7 +553,7 @@ internal sealed class HudOverlay : Form
         float h = size.Height, cy = h / 2f;
         using var titleFont = new Font(theme.FontFamily, 15.75f * s, FontStyle.Bold, GraphicsUnit.Pixel);
         using var detailFont = new Font(theme.FontFamily, 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+        using var format = OneLine(StringAlignment.Center);
         using var titleBrush = new SolidBrush(accent);
         using var detailBrush = new SolidBrush(theme.DetailText);
         DrawText(g, title, titleFont, titleBrush, new RectangleF(18 * s, cy - 25.5f * s, size.Width - 36 * s, 24 * s), format, s, theme);
@@ -432,7 +568,7 @@ internal sealed class HudOverlay : Form
         using var titleFont = new Font(theme.FontFamily, 15.25f * s, FontStyle.Bold, GraphicsUnit.Pixel);
         using var rowFont = new Font(theme.FontFamily, 17.75f * s, FontStyle.Regular, GraphicsUnit.Pixel);
         using var selFont = new Font(theme.FontFamily, 17.75f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+        using var format = OneLine(StringAlignment.Center);
         using var titleBrush = new SolidBrush(accent);
         using var rowBrush = new SolidBrush(theme.DetailText);
 
@@ -460,19 +596,25 @@ internal sealed class HudOverlay : Form
         }
 
         // Scroll hints when rows are hidden above / below.
-        float ax = size.Width - 28 * s, aSize = 6.5f * s;
-        if (top > 0)
-        {
-            float cy = y0 + rowH / 2;
-            g.FillPolygon(titleBrush, new[] { new PointF(ax, cy - aSize), new PointF(ax - aSize, cy + aSize / 2), new PointF(ax + aSize, cy + aSize / 2) });
-        }
-        if (top + rows < items.Count)
-        {
-            float cy = y0 + (rows - 1) * rowH + rowH / 2;
-            g.FillPolygon(titleBrush, new[] { new PointF(ax, cy + aSize), new PointF(ax - aSize, cy - aSize / 2), new PointF(ax + aSize, cy - aSize / 2) });
-        }
+        if (top > 0) DrawScrollHint(g, s, size, y0 + rowH / 2, up: true, titleBrush);
+        if (top + rows < items.Count) DrawScrollHint(g, s, size, y0 + (rows - 1) * rowH + rowH / 2, up: false, titleBrush);
         DrawScanlines(g, s, size, theme);
     }
+
+    /// <summary>A small triangle at the list's right edge.</summary>
+    private static void DrawScrollHint(Graphics g, float s, Size size, float cy, bool up, Brush brush)
+    {
+        float x = size.Width - 28 * s, r = 6.5f * s;
+        float d = up ? -1 : 1;
+        g.FillPolygon(brush, new[]
+        {
+            new PointF(x, cy + d * r),
+            new PointF(x - r, cy - d * r / 2),
+            new PointF(x + r, cy - d * r / 2),
+        });
+    }
+
+    // ---- Panel shapes -------------------------------------------------------------
 
     /// <summary>Stadium: fully round ends (the original HUD shape).</summary>
     private static GraphicsPath PillRect(RectangleF r)

@@ -30,6 +30,18 @@ internal static class KeySpec
         return key != Keys.None;
     }
 
+    /// <summary>Parses the key of a dial button. Volume keys and bare modifiers can't be buttons.</summary>
+    public static bool TryParseButton(string? spec, out uint modifiers, out int vk)
+    {
+        bool parsed = TryParse(spec, out modifiers, out Keys key);
+        vk = (int)key;
+        return parsed && !IsVolumeKey(vk) && !IsModifierKey(vk);
+    }
+
+    /// <summary>True for Ctrl / Alt / Win combinations, which other apps are likely to use as shortcuts.</summary>
+    public static bool IsShortcut(string? spec) =>
+        TryParse(spec, out uint modifiers, out _) && (modifiers & (MOD_CONTROL | MOD_ALT | MOD_WIN)) != 0;
+
     public static string Format(uint modifiers, Keys key)
     {
         var parts = new List<string>();

@@ -75,15 +75,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var modeItem = new ToolStripMenuItem("Dial Mode");
         foreach (DialMode mode in DialModes.All)
         {
-            var captured = mode;
-            var item = new ToolStripMenuItem(DialModes.Name(mode), null, (_, _) => SetMode(captured, announce: true));
+            var item = new ToolStripMenuItem(DialModes.Name(mode), null, (_, _) => SetMode(mode, announce: true));
             _modeItems[mode] = item;
             modeItem.DropDownItems.Add(item);
         }
         _buttonsItem = new ToolStripMenuItem("Dial Buttons");
-        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
+        _buttonsItem.DropDownItems.Add(InfoItem("(loading…)"));
         _gameSourceItem = new ToolStripMenuItem("Game Source");
-        _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(loading…)") { Enabled = false });
+        _gameSourceItem.DropDownItems.Add(InfoItem("(loading…)"));
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
         _startMenuItem = new ToolStripMenuItem("Show in Start Menu", null, (_, _) => ToggleStartMenu());
         _desktopItem = new ToolStripMenuItem("Desktop Shortcut", null, (_, _) => ToggleDesktopShortcut());
@@ -125,9 +124,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _menu.Opening += (_, _) => OnMenuOpening();
         _menu.Font = Ui.Body(9.5f);
         _menu.Opened += (_, _) => Ui.RoundCorners(_menu.Handle);
-        foreach (ToolStripItem item in _menu.Items)
-            if (item is ToolStripMenuItem top)
-                top.DropDownOpening += (_, _) => { top.DropDown.Font = _menu.Font; top.DropDown.HandleCreated += (_, _) => Ui.RoundCorners(top.DropDown.Handle); if (top.DropDown.IsHandleCreated) Ui.RoundCorners(top.DropDown.Handle); };
+        foreach (var item in _menu.Items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems)) StyleSubmenu(item);
 
         _tray = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
         _tray.MouseClick += (_, e) =>
@@ -151,6 +148,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Notify($"config.json could not be read, using defaults.\n{configError}", ToolTipIcon.Warning);
         else if (ConfigStore.IsFirstRun)
             _ui.Post(_ => AskForDevice(), null); // once the message loop is running
+    }
+
+    /// <summary>Gives a submenu the main menu's font and rounded corners.</summary>
+    private void StyleSubmenu(ToolStripMenuItem item)
+    {
+        var dropDown = item.DropDown;
+        dropDown.HandleCreated += (_, _) => Ui.RoundCorners(dropDown.Handle);
+        item.DropDownOpening += (_, _) =>
+        {
+            dropDown.Font = _menu.Font;
+            if (dropDown.IsHandleCreated) Ui.RoundCorners(dropDown.Handle);
+        };
     }
 
     private TaskDialogPage? _devicePage;
@@ -190,72 +199,83 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void OnDialAction(DialAction action)
     {
         if (_shutDown || _bypassed) return;
-        double step = _config.InvertDirection ? -_config.StepSize : _config.StepSize;
-
+        int step = _config.MasterVolumeStep;
         switch (action)
         {
-            case DialAction.TowardGame:
-            case DialAction.TowardChat:
-                // Keep the fraction between detents, unless the balance was changed some other way.
-                if (RoundBalance(_exactBalance) != _mixer.Balance) _exactBalance = _mixer.Balance;
-                _exactBalance = Math.Clamp(_exactBalance + (action == DialAction.TowardChat ? step : -step), ChatMix.Min, ChatMix.Max);
-                SetBalance(RoundBalance(_exactBalance));
-                break;
-            case DialAction.Reset:
-                SetBalance(0);
-                break;
-            case DialAction.MasterUp:
-            case DialAction.MasterDown:
-                int delta = action == DialAction.MasterUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
-                int level = _mixer.AdjustMaster(delta);
-                UpdateIndicators();
-                if (level >= 0 && _config.ShowHud)
-                    _hud.ShowMessage("MASTER VOLUME", $"{level}%", MasterAccent);
-                break;
-            case DialAction.MediaForward:
-            case DialAction.MediaBack:
-                bool fwd = (action == DialAction.MediaForward) != _config.InvertDirection;
-                string seek = MediaScrub.Seek(fwd);
-                if (_config.ShowHud) _hud.ShowMessage("SCRUB", seek, MediaAccent);
-                break;
-            case DialAction.AppUp:
-            case DialAction.AppDown:
-                int appDelta = action == DialAction.AppUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
-                AppVolumeResult? app = null;
-                try { app = _mixer.AdjustForegroundApp(appDelta); }
-                catch (Exception ex) { Log.Write("App volume change failed", ex); }
-                _appLevel = app?.Level ?? -1;
-                UpdateIndicators();
-                if (!_config.ShowHud) break;
-                if (app is null) _hud.ShowMessage("APP VOLUME", "No foreground app", AlertAccent);
-                else if (app.Value.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.Value.App} isn't playing audio", AlertAccent);
-                else _hud.ShowMessage("APP VOLUME", $"{app.Value.App}  ·  {app.Value.Level}%", AppAccent);
-                break;
-            case DialAction.SpotifyUp:
-            case DialAction.SpotifyDown:
-                int spDelta = action == DialAction.SpotifyUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
-                IReadOnlyList<AppVolumeResult> media = Array.Empty<AppVolumeResult>();
-                try { media = _mixer.AdjustMediaApps(spDelta); }
-                catch (Exception ex) { Log.Write("Spotify / YouTube volume change failed", ex); }
-                if (!_config.ShowHud) break;
-                if (media.Count == 0) _hud.ShowMessage("SPOTIFY / YOUTUBE", "Nothing is playing audio", AlertAccent);
-                else _hud.ShowMessage("SPOTIFY / YOUTUBE", string.Join("  ·  ", media.Select(m => $"{m.App} {m.Level}%")), AppAccent);
-                break;
-            case DialAction.OutputNext:
-            case DialAction.OutputPrevious:
-                StepOutput(action == DialAction.OutputNext ? 1 : -1);
-                break;
-            case DialAction.MicUp:
-            case DialAction.MicDown:
-                int micDelta = action == DialAction.MicUp ? _config.MasterVolumeStep : -_config.MasterVolumeStep;
-                _micLevel = _mixer.AdjustMic(micDelta);
-                UpdateIndicators();
-                if (_micLevel >= 0 && _config.ShowHud)
-                    _hud.ShowMessage("MIC VOLUME", $"{_micLevel}%", MicAccent);
-                else if (_micLevel < 0)
-                    _hud.ShowMessage("MIC VOLUME", "No microphone found", AlertAccent);
-                break;
+            case DialAction.TowardGame: TurnBalance(-1); break;
+            case DialAction.TowardChat: TurnBalance(1); break;
+            case DialAction.Reset: SetBalance(0); break;
+            case DialAction.MasterUp: TurnMaster(step); break;
+            case DialAction.MasterDown: TurnMaster(-step); break;
+            case DialAction.MicUp: TurnMic(step); break;
+            case DialAction.MicDown: TurnMic(-step); break;
+            case DialAction.MediaForward: TurnScrub(forward: true); break;
+            case DialAction.MediaBack: TurnScrub(forward: false); break;
+            case DialAction.AppUp: TurnApp(step); break;
+            case DialAction.AppDown: TurnApp(-step); break;
+            case DialAction.SpotifyUp: TurnMediaApps(step); break;
+            case DialAction.SpotifyDown: TurnMediaApps(-step); break;
+            case DialAction.OutputNext: StepOutput(1); break;
+            case DialAction.OutputPrevious: StepOutput(-1); break;
         }
+    }
+
+    /// <summary>One detent of ChatMix: +1 toward Chat, -1 toward Game (the other way around with InvertDirection).</summary>
+    private void TurnBalance(int direction)
+    {
+        if (_config.InvertDirection) direction = -direction;
+        // Keep the fraction between detents, unless the balance was changed some other way.
+        if (RoundBalance(_exactBalance) != _mixer.Balance) _exactBalance = _mixer.Balance;
+        _exactBalance = Math.Clamp(_exactBalance + direction * _config.StepSize, ChatMix.Min, ChatMix.Max);
+        SetBalance(RoundBalance(_exactBalance));
+    }
+
+    private void TurnMaster(int delta)
+    {
+        int level = _mixer.AdjustMaster(delta);
+        UpdateIndicators();
+        if (level >= 0 && _config.ShowHud) _hud.ShowLevel("MASTER", null, level, MasterAccent);
+    }
+
+    private void TurnMic(int delta)
+    {
+        _micLevel = _mixer.AdjustMic(delta);
+        UpdateIndicators();
+        if (_micLevel < 0) _hud.ShowMessage("MIC VOLUME", "No microphone found", AlertAccent);
+        else if (_config.ShowHud) _hud.ShowLevel("MIC", null, _micLevel, MicAccent);
+    }
+
+    private void TurnScrub(bool forward)
+    {
+        var result = MediaScrub.Seek(forward != _config.InvertDirection);
+        if (_config.ShowHud) _hud.ShowScrub(result, MediaAccent);
+    }
+
+    private void TurnApp(int delta)
+    {
+        AppVolumeResult? result = null;
+        try { result = _mixer.AdjustForegroundApp(delta); }
+        catch (Exception ex) { Log.Write("App volume change failed", ex); }
+        _appLevel = result?.Level ?? -1;
+        UpdateIndicators();
+
+        if (!_config.ShowHud) return;
+        if (result is not { } app) _hud.ShowMessage("APP VOLUME", "No foreground app", AlertAccent);
+        else if (app.Level < 0) _hud.ShowMessage("APP VOLUME", $"{app.App} isn't playing audio", AlertAccent);
+        else _hud.ShowLevel("APP VOLUME", app.App, app.Level, AppAccent);
+    }
+
+    /// <summary>Spotify and browsers (YouTube), while a ToggleSpotify button has them switched on.</summary>
+    private void TurnMediaApps(int delta)
+    {
+        IReadOnlyList<AppVolumeResult> apps = Array.Empty<AppVolumeResult>();
+        try { apps = _mixer.AdjustMediaApps(delta); }
+        catch (Exception ex) { Log.Write("Spotify / YouTube volume change failed", ex); }
+
+        if (!_config.ShowHud) return;
+        if (apps.Count == 0) _hud.ShowMessage("SPOTIFY / YOUTUBE", "Nothing is playing audio", AlertAccent);
+        else if (apps.Count == 1) _hud.ShowLevel("MEDIA", apps[0].App, apps[0].Level, AppAccent);
+        else _hud.ShowMessage("SPOTIFY / YOUTUBE", string.Join("  ·  ", apps.Select(a => $"{a.App} {a.Level}%")), AppAccent);
     }
 
     private static int RoundBalance(double balance) => (int)Math.Round(balance, MidpointRounding.AwayFromZero);
@@ -332,7 +352,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     // ---- Audio Output mode --------------------------------------------------------------
 
-    /// <summary>Highlights the next / previous output. Windows only switches once the dial rests, so passing over a device doesn't select it.</summary>
+    /// <summary>
+    /// Highlights the next / previous output. Windows only switches once the dial rests, so passing over a device
+    /// doesn't select it.
+    /// </summary>
     private void StepOutput(int direction)
     {
         _outputTimer.Stop();
@@ -350,7 +373,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         int count = _outputs.Count;
         _outputIndex = _outputIndex < 0 ? 0 : (_outputIndex + direction + count) % count;
-        int top = Math.Clamp(_outputIndex - HudOverlay.PickerVisibleRows / 2, 0, Math.Max(0, count - HudOverlay.PickerVisibleRows));
+        const int rows = HudOverlay.PickerVisibleRows;
+        int top = Math.Clamp(_outputIndex - rows / 2, 0, Math.Max(0, count - rows));
         _hud.ShowList("AUDIO OUTPUT", _outputs.Select(d => d.Name).ToList(), _outputIndex, top, OutputAccent);
         _outputTimer.Start();
     }
@@ -459,12 +483,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void CycleToNextMode()
     {
         var order = CycleOrder;
-        int index = -1;
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] == _hook.Mode) { index = i; break; }
-        }
-        // Not in the cycle (e.g. picked from the menu) → start at the first mode in the cycle.
+        // Not in the cycle (-1, e.g. picked from the menu) → start at the first mode in the cycle.
+        int index = order.ToList().IndexOf(_hook.Mode);
         SetMode(order[(index + 1) % order.Count], announce: true);
     }
 
@@ -480,91 +500,79 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void AnnounceMode(DialMode mode, bool holding)
     {
         if (!_config.ShowHud) return;
-        if (mode == DialMode.ChatMix)
-        {
-            ShowBalanceHud(force: false);
-            return;
-        }
-        if (mode == DialMode.Media)
-        {
-            _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player{CyclePosition(mode)}", MediaAccent);
-            return;
-        }
-        if (mode == DialMode.App)
-        {
-            _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{CyclePosition(mode)}", AppAccent);
-            return;
-        }
-        if (mode == DialMode.Output)
-        {
-            string output = OutputSwitcher.CurrentName() ?? "no output device";
-            _hud.ShowMessage("AUDIO OUTPUT MODE", $"{output}{CyclePosition(mode)}", OutputAccent);
-            return;
-        }
-        if (mode == DialMode.Mic)
-        {
-            _micLevel = _mixer.GetMicLevel();
-            string level = _micLevel >= 0 ? $"{_micLevel}%" : "no microphone found";
-            _hud.ShowMessage("MIC VOLUME MODE", $"Dial controls the microphone ({level}){CyclePosition(mode)}", MicAccent);
-            return;
-        }
-        string how = _config.MasterVolumeMethod == MasterVolumeMethod.Direct ? "this app" : "Windows";
         string position = CyclePosition(mode);
-        string detail = holding ? "Release the button to go back to ChatMix" : $"Dial controls master volume ({how}){position}";
-        _hud.ShowMessage("MASTER VOLUME MODE", detail, MasterAccent);
+        switch (mode)
+        {
+            case DialMode.ChatMix:
+                ShowBalanceHud(force: false);
+                break;
+            case DialMode.Media:
+                _hud.ShowMessage("MEDIA SCRUB MODE", $"Dial seeks the foreground player{position}", MediaAccent);
+                break;
+            case DialMode.App:
+                _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{position}", AppAccent);
+                break;
+            case DialMode.Output:
+                string output = OutputSwitcher.CurrentName() ?? "no output device";
+                _hud.ShowMessage("AUDIO OUTPUT MODE", $"{output}{position}", OutputAccent);
+                break;
+            case DialMode.Mic:
+                _micLevel = _mixer.GetMicLevel();
+                string level = _micLevel >= 0 ? $"{_micLevel}%" : "no microphone found";
+                _hud.ShowMessage("MIC VOLUME MODE", $"Dial controls the microphone ({level}){position}", MicAccent);
+                break;
+            default:
+                string how = _config.MasterVolumeMethod == MasterVolumeMethod.Direct ? "this app" : "Windows";
+                string detail = holding
+                    ? "Release the button to go back to ChatMix"
+                    : $"Dial controls master volume ({how}){position}";
+                _hud.ShowMessage("MASTER VOLUME MODE", detail, MasterAccent);
+                break;
+        }
     }
 
     /// <summary>"  ·  mode 2 of 3" when the mode is part of a cycle of more than one mode.</summary>
     private string CyclePosition(DialMode mode)
     {
         var order = CycleOrder;
-        int index = -1;
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] == mode) { index = i; break; }
-        }
+        int index = order.ToList().IndexOf(mode);
         return index >= 0 && order.Count > 1 ? $"  ·  mode {index + 1} of {order.Count}" : "";
     }
 
     private void RebuildButtonsMenu()
     {
-        foreach (ToolStripItem old in _buttonsItem.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
-        _buttonsItem.DropDownItems.Clear();
+        ClearMenu(_buttonsItem);
+        var items = _buttonsItem.DropDownItems;
+        bool anyAssigned = _config.ButtonBindings.Count > 0 || _config.ChordBindings.Count > 0;
 
-        if (_config.ButtonBindings.Count == 0 && _config.ChordBindings.Count == 0)
-        {
-            _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("(no buttons assigned)") { Enabled = false });
-        }
-        else
-        {
-            foreach (var binding in _config.ButtonBindings)
-            {
-                string source = binding.DialOnly ? " (dial only)" : " (KEYBOARD TOO)";
-                _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{binding.Key}{source}  →  {ButtonBinding.Describe(binding.Action)}") { Enabled = false });
-            }
-            foreach (var chord in _config.ChordBindings)
-            {
-                string source = chord.DialOnly ? " (dial only)" : " (KEYBOARD TOO)";
-                _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"{chord.KeyA} + {chord.KeyB}{source}  →  {ButtonBinding.Describe(chord.Action)}") { Enabled = false });
-            }
-        }
+        static string Source(bool dialOnly) => dialOnly ? " (dial only)" : " (KEYBOARD TOO)";
+        if (!anyAssigned) items.Add(InfoItem("(no buttons assigned)"));
+        foreach (var b in _config.ButtonBindings)
+            items.Add(InfoItem($"{b.Key}{Source(b.DialOnly)}  →  {ButtonBinding.Describe(b.Action)}"));
+        foreach (var c in _config.ChordBindings)
+            items.Add(InfoItem($"{c.KeyA} + {c.KeyB}{Source(c.DialOnly)}  →  {ButtonBinding.Describe(c.Action)}"));
 
-        _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
+        items.Add(new ToolStripSeparator());
         foreach (ButtonAction action in Enum.GetValues<ButtonAction>())
         {
             if (action == ButtonAction.ToggleMode) continue; // legacy alias of CycleMode
-            var captured = action;
-            _buttonsItem.DropDownItems.Add(new ToolStripMenuItem($"Assign: {ButtonBinding.Describe(action)}…", null,
-                (_, _) => BeginLearn(captured)));
+            items.Add(new ToolStripMenuItem($"Assign: {ButtonBinding.Describe(action)}…", null, (_, _) => BeginLearn(action)));
         }
-        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Assign: Reset to Center (2 buttons)…", null,
+        items.Add(new ToolStripMenuItem("Assign: Reset to Center (2 buttons)…", null,
             (_, _) => BeginLearn(ButtonAction.ResetBalance, chord: true)));
-        _buttonsItem.DropDownItems.Add(new ToolStripSeparator());
-        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Use Ulanzi D100H Preset (replaces all)", null, (_, _) => ApplyD100HPreset()));
-        _buttonsItem.DropDownItems.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings())
-        {
-            Enabled = _config.ButtonBindings.Count > 0 || _config.ChordBindings.Count > 0,
-        });
+
+        items.Add(new ToolStripSeparator());
+        items.Add(new ToolStripMenuItem("Use Ulanzi D100H Preset (replaces all)", null, (_, _) => ApplyD100HPreset()));
+        items.Add(new ToolStripMenuItem("Clear All Assignments", null, (_, _) => ClearBindings()) { Enabled = anyAssigned });
+    }
+
+    /// <summary>A greyed-out menu line that only shows information.</summary>
+    private static ToolStripMenuItem InfoItem(string text) => new(text) { Enabled = false };
+
+    private static void ClearMenu(ToolStripMenuItem menu)
+    {
+        foreach (var old in menu.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
+        menu.DropDownItems.Clear();
     }
 
     private ButtonAction _learnAction;
@@ -611,11 +619,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         // Not recognized as coming from a dial, so it may be the keyboard. Binding Ctrl/Alt/Win+key would swallow that
         // shortcut in every app (e.g. Ctrl+V), so refuse it.
-        if (!dialOnly && KeySpec.TryParse(spec, out uint learnedMods, out _)
-            && (learnedMods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
+        if (!dialOnly && KeySpec.IsShortcut(spec))
         {
             _chordFirst = null;
-            _hud.ShowMessage("KEYBOARD SHORTCUT", $"Assigning {spec} would break it everywhere  ·  D100H? Use its preset first", AlertAccent);
+            _hud.ShowMessage("KEYBOARD SHORTCUT",
+                $"Assigning {spec} would break it everywhere  ·  D100H? Use its preset first", AlertAccent);
             return;
         }
 
@@ -707,7 +715,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_bypassed)
             _hud.ShowMessage("CHATMIX PAUSED", $"Volume keys control Windows  ·  {hotkey} to resume", AlertAccent);
         else
-            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}", HudOverlay.Theme.ActiveAccent);
+            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}",
+                HudOverlay.Theme.ActiveAccent);
     }
 
     // ---- Menu ---------------------------------------------------------------------
@@ -716,43 +725,40 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         SafePoll();
         UpdateIndicators();
-        try { _startupItem.Checked = StartupRegistration.IsEnabled(); }
-        catch (Exception ex) { Log.Write("Reading startup entry failed", ex); }
-        try { _startMenuItem.Checked = StartMenuShortcut.Exists(); }
-        catch (Exception ex) { Log.Write("Reading Start menu shortcut failed", ex); }
-        try { _desktopItem.Checked = StartMenuShortcut.DesktopExists(); }
-        catch (Exception ex) { Log.Write("Reading desktop shortcut failed", ex); }
+        ShowChecked(_startupItem, StartupRegistration.IsEnabled, "startup entry");
+        ShowChecked(_startMenuItem, StartMenuShortcut.Exists, "Start menu shortcut");
+        ShowChecked(_desktopItem, StartMenuShortcut.DesktopExists, "desktop shortcut");
         RebuildGameSourceMenu();
         RebuildButtonsMenu();
     }
 
+    private static void ShowChecked(ToolStripMenuItem item, Func<bool> isEnabled, string what)
+    {
+        try { item.Checked = isEnabled(); }
+        catch (Exception ex) { Log.Write($"Reading {what} failed", ex); }
+    }
+
     private void RebuildGameSourceMenu()
     {
-        foreach (ToolStripItem old in _gameSourceItem.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
-        _gameSourceItem.DropDownItems.Clear();
+        ClearMenu(_gameSourceItem);
+        var items = _gameSourceItem.DropDownItems;
 
         string? selected = _config.GameProcess;
-        var auto = new ToolStripMenuItem("All Other Apps (Auto)", null, (_, _) => SetGameSource(null))
-        {
-            Checked = selected is null,
-        };
-        _gameSourceItem.DropDownItems.Add(auto);
-        _gameSourceItem.DropDownItems.Add(new ToolStripSeparator());
+        items.Add(new ToolStripMenuItem("All Other Apps (Auto)", null, (_, _) => SetGameSource(null)) { Checked = selected is null });
+        items.Add(new ToolStripSeparator());
 
-        var names = _mixer.GetGameSourceCandidates().ToList();
-        if (selected is not null && !ProcessNames.Contains(names, selected))
-            names.Insert(0, selected);
-
-        if (names.Count == 0)
-            _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem("(no other apps playing audio)") { Enabled = false });
+        var running = _mixer.GetGameSourceCandidates().ToList();
+        var names = running.ToList();
+        if (selected is not null && !ProcessNames.Contains(running, selected)) names.Insert(0, selected);
+        if (names.Count == 0) items.Add(InfoItem("(no other apps playing audio)"));
 
         foreach (string name in names)
         {
-            bool isSelected = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase);
-            bool running = ProcessNames.Contains(_mixer.GetGameSourceCandidates(), name);
-            string captured = name;
-            _gameSourceItem.DropDownItems.Add(new ToolStripMenuItem(running ? name : $"{name} (not running)", null,
-                (_, _) => SetGameSource(captured)) { Checked = isSelected });
+            string text = ProcessNames.Contains(running, name) ? name : $"{name} (not running)";
+            items.Add(new ToolStripMenuItem(text, null, (_, _) => SetGameSource(name))
+            {
+                Checked = string.Equals(name, selected, StringComparison.OrdinalIgnoreCase),
+            });
         }
     }
 
@@ -762,48 +768,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ShowBalanceHud(force: false);
     }
 
-    private void ToggleStartup()
-    {
-        try
-        {
-            bool enable = !StartupRegistration.IsEnabled();
-            StartupRegistration.SetEnabled(enable);
-            _startupItem.Checked = enable;
-        }
-        catch (Exception ex)
-        {
-            Log.Write("Changing startup entry failed", ex);
-            Notify($"Could not change the startup setting: {ex.Message}", ToolTipIcon.Error);
-        }
-    }
+    private void ToggleStartup() => Toggle(_startupItem, StartupRegistration.IsEnabled, StartupRegistration.SetEnabled,
+        "startup entry", "startup setting");
 
-    private void ToggleStartMenu()
-    {
-        try
-        {
-            bool enable = !StartMenuShortcut.Exists();
-            StartMenuShortcut.SetEnabled(enable);
-            _startMenuItem.Checked = enable;
-        }
-        catch (Exception ex)
-        {
-            Log.Write("Changing Start menu shortcut failed", ex);
-            Notify($"Could not change the Start menu shortcut: {ex.Message}", ToolTipIcon.Error);
-        }
-    }
+    private void ToggleStartMenu() => Toggle(_startMenuItem, StartMenuShortcut.Exists, StartMenuShortcut.SetEnabled,
+        "Start menu shortcut", "Start menu shortcut");
 
-    private void ToggleDesktopShortcut()
+    private void ToggleDesktopShortcut() => Toggle(_desktopItem, StartMenuShortcut.DesktopExists, StartMenuShortcut.SetDesktopEnabled,
+        "desktop shortcut", "desktop shortcut");
+
+    /// <summary>Flips a Windows integration on or off, reporting a failure to the log and the user.</summary>
+    private void Toggle(ToolStripMenuItem item, Func<bool> isEnabled, Action<bool> setEnabled, string logName, string userName)
     {
         try
         {
-            bool enable = !StartMenuShortcut.DesktopExists();
-            StartMenuShortcut.SetDesktopEnabled(enable);
-            _desktopItem.Checked = enable;
+            bool enable = !isEnabled();
+            setEnabled(enable);
+            item.Checked = enable;
         }
         catch (Exception ex)
         {
-            Log.Write("Changing desktop shortcut failed", ex);
-            Notify($"Could not change the desktop shortcut: {ex.Message}", ToolTipIcon.Error);
+            Log.Write($"Changing {logName} failed", ex);
+            Notify($"Could not change the {userName}: {ex.Message}", ToolTipIcon.Error);
         }
     }
 
@@ -896,34 +882,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.ShiftForMaster = _config.ShiftForMasterVolume;
         _hook.WheelPress = _config.WheelPress;
 
-        var resolved = new List<ResolvedBinding>();
-        var invalid = new List<string>();
-        foreach (var b in _config.ButtonBindings)
-        {
-            if (KeySpec.TryParse(b.Key, out uint mods, out Keys key) && !KeySpec.IsVolumeKey((int)key) && !KeySpec.IsModifierKey((int)key))
-                resolved.Add(new ResolvedBinding((int)key, mods, b.Action, b.DialOnly, b.Key));
-            else
-                invalid.Add(b.Key);
-        }
-        _hook.Bindings = resolved;
-
-        var chords = new List<ResolvedChord>();
-        foreach (var c in _config.ChordBindings)
-        {
-            bool oneShot = c.Action is ButtonAction.CycleMode or ButtonAction.ToggleMode or ButtonAction.ChatMixMode
-                or ButtonAction.MasterMode or ButtonAction.TogglePause or ButtonAction.ResetBalance;
-            if (oneShot
-                && KeySpec.TryParse(c.KeyA, out uint modsA, out Keys keyA) && !KeySpec.IsVolumeKey((int)keyA) && !KeySpec.IsModifierKey((int)keyA)
-                && KeySpec.TryParse(c.KeyB, out uint modsB, out Keys keyB) && !KeySpec.IsVolumeKey((int)keyB) && !KeySpec.IsModifierKey((int)keyB))
-                chords.Add(new ResolvedChord((int)keyA, modsA, (int)keyB, modsB, c.Action, c.DialOnly));
-            else
-                invalid.Add($"{c.KeyA} + {c.KeyB}");
-        }
-        _hook.Chords = chords;
-        Log.Write($"Bindings: [{string.Join(", ", resolved.Select(b => $"{b.Spec}{(b.DialOnly ? "/dial" : "/ANY")}->{b.Action}"))}]  " +
-                  $"Chords: [{string.Join(", ", _config.ChordBindings.Select(c => $"{c.KeyA}+{c.KeyB}{(c.DialOnly ? "/dial" : "/ANY")}"))}]");
         _hook.ChordWindowMs = (uint)_config.ChordWindowMs;
         _hook.DialShortcutMaxGapMs = (uint)_config.DialShortcutMaxGapMs;
+        var invalid = ApplyBindings();
         if (invalid.Count > 0 && showHotkeyErrors)
             Notify($"Ignoring invalid button key(s): {string.Join(", ", invalid)}", ToolTipIcon.Warning);
 
@@ -952,6 +913,42 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return ok;
     }
 
+    /// <summary>Gives the hook the configured buttons and combos. Returns the ones it can't use.</summary>
+    private List<string> ApplyBindings()
+    {
+        var invalid = new List<string>();
+
+        var buttons = new List<ResolvedBinding>();
+        foreach (var b in _config.ButtonBindings)
+        {
+            if (KeySpec.TryParseButton(b.Key, out uint mods, out int vk))
+                buttons.Add(new ResolvedBinding(vk, mods, b.Action, b.DialOnly, b.Key));
+            else
+                invalid.Add(b.Key);
+        }
+
+        var chords = new List<ResolvedChord>();
+        foreach (var c in _config.ChordBindings)
+        {
+            bool oneShot = c.Action is ButtonAction.CycleMode or ButtonAction.ToggleMode or ButtonAction.ChatMixMode
+                or ButtonAction.MasterMode or ButtonAction.TogglePause or ButtonAction.ResetBalance;
+            if (oneShot && KeySpec.TryParseButton(c.KeyA, out uint modsA, out int vkA)
+                        && KeySpec.TryParseButton(c.KeyB, out uint modsB, out int vkB))
+                chords.Add(new ResolvedChord(vkA, modsA, vkB, modsB, c.Action, c.DialOnly));
+            else
+                invalid.Add($"{c.KeyA} + {c.KeyB}");
+        }
+
+        _hook.Bindings = buttons;
+        _hook.Chords = chords;
+
+        static string Scope(bool dialOnly) => dialOnly ? "/dial" : "/ANY";
+        string buttonList = string.Join(", ", buttons.Select(b => $"{b.Spec}{Scope(b.DialOnly)}->{b.Action}"));
+        string chordList = string.Join(", ", _config.ChordBindings.Select(c => $"{c.KeyA}+{c.KeyB}{Scope(c.DialOnly)}"));
+        Log.Write($"Bindings: [{buttonList}]  Chords: [{chordList}]");
+        return invalid;
+    }
+
     private void ApplyThemeFromConfig()
     {
         Ui.SetMode(Ui.ParseMode(_config.AppTheme));
@@ -972,39 +969,45 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void UpdateIndicators()
     {
+        var mode = _hook.EffectiveMode;
+        if (mode == DialMode.Mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
+
         string balance = ChatMix.Describe(_mixer.Balance);
-        bool master = _hook.EffectiveMode == DialMode.Master;
-        bool mic = _hook.EffectiveMode == DialMode.Mic;
-        bool media = _hook.EffectiveMode == DialMode.Media;
-        bool appMode = _hook.EffectiveMode == DialMode.App;
-        bool output = _hook.EffectiveMode == DialMode.Output;
-        string outputName = output ? OutputSwitcher.CurrentName() ?? "none" : "";
-        if (mic && _micLevel < 0) _micLevel = _mixer.GetMicLevel();
-        _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED"
-            : media ? "Media Scrub mode"
-            : appMode ? "App Volume mode"
-            : output ? $"Output: {outputName.Replace("&", "&&")} — Audio Output mode"
-            : mic ? $"Mic volume: {(_micLevel >= 0 ? _micLevel + "%" : "n/a")} — Mic Volume mode"
-            : master ? $"Balance: {balance} — Master Volume mode"
-            : $"Balance: {balance}";
+        string mic = _micLevel >= 0 ? $"{_micLevel}%" : "n/a";
+        string output = mode == DialMode.Output ? OutputSwitcher.CurrentName() ?? "none" : "";
+
+        _statusItem.Text = _bypassed ? $"Balance: {balance} — PAUSED" : mode switch
+        {
+            DialMode.Media => "Media Scrub mode",
+            DialMode.App => "App Volume mode",
+            DialMode.Output => $"Output: {output.Replace("&", "&&")} — Audio Output mode",
+            DialMode.Mic => $"Mic volume: {mic} — Mic Volume mode",
+            DialMode.Master => $"Balance: {balance} — Master Volume mode",
+            _ => $"Balance: {balance}",
+        };
         _bypassItem.Checked = _bypassed;
-        foreach (var (mode, item) in _modeItems) item.Checked = _hook.Mode == mode;
+        foreach (var (itemMode, item) in _modeItems) item.Checked = _hook.Mode == itemMode;
 
         var (gameCount, chatCount) = _mixer.BucketCounts();
-        string source = _config.GameProcess ?? "Auto";
-        string tip = _bypassed
-            ? $"Touch That Dial — paused\n{balance}"
-            : media ? "Touch That Dial — Media Scrub mode"
-            : appMode ? "Touch That Dial — App Volume mode"
-            : output ? $"Touch That Dial — Audio Output mode\n{outputName}"
-            : mic ? $"Touch That Dial — Mic Volume mode\n{(_micLevel >= 0 ? _micLevel + "%" : "n/a")}"
-            : master ? $"Touch That Dial — Master Volume mode\n{balance}"
-            : $"Touch That Dial\n{balance}\nGame: {source} ({gameCount}) · Chat: {chatCount}";
+        string tip = _bypassed ? $"Touch That Dial — paused\n{balance}" : mode switch
+        {
+            DialMode.Media => "Touch That Dial — Media Scrub mode",
+            DialMode.App => "Touch That Dial — App Volume mode",
+            DialMode.Output => $"Touch That Dial — Audio Output mode\n{output}",
+            DialMode.Mic => $"Touch That Dial — Mic Volume mode\n{mic}",
+            DialMode.Master => $"Touch That Dial — Master Volume mode\n{balance}",
+            _ => $"Touch That Dial\n{balance}\nGame: {_config.GameProcess ?? "Auto"} ({gameCount}) · Chat: {chatCount}",
+        };
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var old = _icon;
-        int volumeLevel = master ? _mixer.GetMasterLevel() : appMode ? _appLevel : -1;
-        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed, master, mic ? _micLevel : -1, media, appMode, volumeLevel, output);
+        _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed,
+            masterMode: mode == DialMode.Master,
+            micLevel: mode == DialMode.Mic ? _micLevel : -1,
+            mediaMode: mode == DialMode.Media,
+            appMode: mode == DialMode.App,
+            volumeLevel: mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1,
+            outputMode: mode == DialMode.Output);
         _tray.Icon = _icon;
         old?.Dispose();
     }

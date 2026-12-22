@@ -5,6 +5,11 @@ using static TouchThatDial.NativeMethods;
 
 namespace TouchThatDial;
 
+/// <summary>What a seek did: the player, the direction, the jump in seconds (0 = unknown), and, when the
+/// player reports it, where the track now is and how long it is.</summary>
+internal readonly record struct ScrubResult(string App, bool Forward, int Seconds, TimeSpan? Position = null,
+    TimeSpan? Duration = null);
+
 /// <summary>
 /// Seeks the current player. VLC and browsers in the foreground get keystrokes: browsers (YouTube) use
 /// Left/Right (5 s) and J/L (10 s); VLC uses Shift+Left/Right (short) and Alt+Left/Right (medium).
@@ -25,41 +30,36 @@ internal static class MediaScrub
 
     private static long _lastTick;
 
-    /// <summary>Seeks in the foreground player. Returns a short description for the HUD (e.g. "VLC  ·  -3s").</summary>
-    public static string Seek(bool forward)
+    /// <summary>Seeks in the foreground player. Returns what happened, for the HUD.</summary>
+    public static ScrubResult Seek(bool forward)
     {
         string proc = ForegroundProcessName();
         long now = Environment.TickCount64;
         bool fast = now - _lastTick < 150; // quick turning escalates to the bigger jump
         _lastTick = now;
 
-        string label;
+        ushort arrow = forward ? VK_RIGHT : VK_LEFT;
         if (string.Equals(proc, "vlc", StringComparison.OrdinalIgnoreCase))
         {
-            ushort mod = fast ? (ushort)VK_MENU : (ushort)VK_SHIFT; // Alt = medium (10 s), Shift = short (3 s)
-            Send(forward ? VK_RIGHT : VK_LEFT, mod);
-            label = $"VLC  ·  {(forward ? "+" : "-")}{(fast ? 10 : 3)}s";
+            Send(arrow, fast ? (ushort)VK_MENU : (ushort)VK_SHIFT); // Alt = medium (10 s), Shift = short (3 s)
+            return new ScrubResult("VLC", forward, fast ? 10 : 3);
         }
-        else if (Browsers.ContainsKey(proc))
+        if (Browsers.TryGetValue(proc, out string? browser))
         {
-            Send(fast ? (forward ? VK_L : VK_J) : (forward ? VK_RIGHT : VK_LEFT), 0);
-            label = $"{(forward ? "+" : "-")}{(fast ? 10 : 5)}s";
+            Send(fast ? (forward ? VK_L : VK_J) : arrow);
+            return new ScrubResult(browser, forward, fast ? 10 : 5);
         }
-        else if (SessionSeek(forward, fast, preferSpotify: IsSpotify(proc)) is { } sessionLabel)
+
+        bool spotify = IsSpotify(proc);
+        if (SessionSeek(forward, fast, preferSpotify: spotify) is { } seeked) return seeked;
+
+        if (spotify)
         {
-            label = sessionLabel;
+            Send(arrow, (ushort)VK_SHIFT); // Spotify's own seek shortcut
+            return new ScrubResult("Spotify", forward, 0);
         }
-        else if (IsSpotify(proc))
-        {
-            Send(forward ? VK_RIGHT : VK_LEFT, (ushort)VK_SHIFT); // Spotify's own seek shortcut
-            label = $"Spotify  ·  {(forward ? "forward" : "back")}";
-        }
-        else
-        {
-            Send(forward ? VK_RIGHT : VK_LEFT, 0);
-            label = forward ? "forward" : "back";
-        }
-        return label;
+        Send(arrow);
+        return new ScrubResult("", forward, 0);
     }
 
     private static bool IsSpotify(string procOrAumid) => procOrAumid.Contains("spotify", StringComparison.OrdinalIgnoreCase);
@@ -76,10 +76,10 @@ internal static class MediaScrub
 
     /// <summary>
     /// Seeks a media session that supports it: Spotify first if asked, then the current session, then any
-    /// playing one. Returns the HUD label, or null if no session could seek. Runs on the thread pool and
+    /// playing one. Returns what it did, or null if no session could seek. Runs on the thread pool and
     /// waits briefly, so the UI thread never blocks on WinRT.
     /// </summary>
-    private static string? SessionSeek(bool forward, bool fast, bool preferSpotify)
+    private static ScrubResult? SessionSeek(bool forward, bool fast, bool preferSpotify)
     {
         try
         {
@@ -87,7 +87,7 @@ internal static class MediaScrub
             // A late result may still seek, so don't also fall back to keystrokes on timeout.
             if (task.Wait(1000)) return task.Result;
             Log.Write("Media session seek timed out");
-            return forward ? "forward" : "back";
+            return new ScrubResult("", forward, 0);
         }
         catch (Exception ex)
         {
@@ -96,7 +96,7 @@ internal static class MediaScrub
         }
     }
 
-    private static async Task<string?> SessionSeekAsync(bool forward, bool fast, bool preferSpotify)
+    private static async Task<ScrubResult?> SessionSeekAsync(bool forward, bool fast, bool preferSpotify)
     {
         _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         var session = PickSession(_manager, preferSpotify);
@@ -144,7 +144,8 @@ internal static class MediaScrub
 
         if (!await session.TryChangePlaybackPositionAsync(target.Ticks))
         {
-            Log.Write($"Media session seek refused: {session.SourceAppUserModelId} to {target} (pos {timeline.Position}, end {timeline.EndTime}, {playback.PlaybackStatus})");
+            Log.Write($"Media session seek refused: {session.SourceAppUserModelId} to {target} " +
+                      $"(pos {timeline.Position}, end {timeline.EndTime}, {playback.PlaybackStatus})");
             _targetSession = null;
             return null;
         }
@@ -154,7 +155,9 @@ internal static class MediaScrub
         _targetPosition = target;
         _targetTick = now;
         _targetTime = DateTimeOffset.Now;
-        return $"{SessionName(session.SourceAppUserModelId)}  ·  {(forward ? "+" : "-")}{seconds}s  ({target:m\\:ss})";
+        TimeSpan? length = end == TimeSpan.MaxValue ? null : end - timeline.StartTime;
+        return new ScrubResult(SessionName(session.SourceAppUserModelId), forward, seconds,
+            target - timeline.StartTime, length);
     }
 
     private static GlobalSystemMediaTransportControlsSession? PickSession(
@@ -198,7 +201,7 @@ internal static class MediaScrub
         catch (Exception) { return ""; }
     }
 
-    private static void Send(ushort vk, ushort modifier)
+    private static void Send(ushort vk, ushort modifier = 0)
     {
         var inputs = new List<INPUT>();
         if (modifier != 0) inputs.Add(Key(modifier, up: false));

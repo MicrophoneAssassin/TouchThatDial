@@ -471,8 +471,7 @@ internal sealed class SettingsForm : Form
         EndLearn();
         _assignButton.Text = "Press a button…";
         if (spec is null) { _assignStatus.Text = "Cancelled."; return; }
-        if (!dialOnly && KeySpec.TryParse(spec, out uint mods, out _)
-            && (mods & (NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_WIN)) != 0)
+        if (!dialOnly && KeySpec.IsShortcut(spec))
         {
             _assignStatus.Text = $"{spec} is a keyboard shortcut; assigning it would break it everywhere. For a D100H side button, turn on the option below first.";
             return;
