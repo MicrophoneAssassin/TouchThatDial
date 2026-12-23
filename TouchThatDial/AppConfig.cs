@@ -3,7 +3,10 @@ using System.Text.Json.Serialization;
 
 namespace TouchThatDial;
 
-/// <summary>What the dial controls. A new mode added here shows up in the Dial Mode menu and the cycle automatically.</summary>
+/// <summary>
+/// What the dial controls. A new mode added here shows up in the Dial Mode menu automatically, and in the cycle and
+/// the Mode Picker too unless <see cref="DialModes.Default"/> leaves it out.
+/// </summary>
 public enum DialMode
 {
     /// <summary>Game / Chat crossfade.</summary>
@@ -18,11 +21,22 @@ public enum DialMode
     App,
     /// <summary>Choose the Windows default output device.</summary>
     Output,
+    /// <summary>The low-pass filter in Four on the Floor, a separate groovebox app. Off until ticked in Settings.</summary>
+    GrooveBox,
 }
 
 internal static class DialModes
 {
     public static IReadOnlyList<DialMode> All { get; } = Enum.GetValues<DialMode>();
+
+    /// <summary>
+    /// The modes the cycle and the Mode Picker offer when config.json doesn't list any: all but GrooveBox, which is
+    /// only useful with Four on the Floor installed.
+    /// </summary>
+    public static IReadOnlyList<DialMode> Default { get; } = All.Where(m => m != DialMode.GrooveBox).ToList();
+
+    /// <summary>The modes a CycleModes / PickerModes setting stands for.</summary>
+    public static IReadOnlyList<DialMode> Resolve(List<DialMode>? saved) => saved is { Count: > 0 } ? saved : Default;
 
     public static string Name(DialMode mode) => mode switch
     {
@@ -32,6 +46,7 @@ internal static class DialModes
         DialMode.Media => "Media Scrub",
         DialMode.App => "App Volume",
         DialMode.Output => "Audio Output",
+        DialMode.GrooveBox => "GrooveBox",
         _ => mode.ToString(),
     };
 }
@@ -244,12 +259,12 @@ public sealed class AppConfig
     public int DialShortcutMaxGapMs { get; set; }
 
     /// <summary>
-    /// Modes a CycleMode button steps through, in order. null (the default) = every mode, so modes added
-    /// in future versions join the cycle automatically.
+    /// Modes a CycleMode button steps through, in order. null (the default) = every mode except GrooveBox
+    /// (<see cref="DialModes.Default"/>), so modes added in future versions can join the cycle automatically.
     /// </summary>
     public List<DialMode>? CycleModes { get; set; }
 
-    /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode.</summary>
+    /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode except GrooveBox.</summary>
     public List<DialMode>? PickerModes { get; set; }
 
     /// <summary>

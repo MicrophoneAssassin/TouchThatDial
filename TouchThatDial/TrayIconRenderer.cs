@@ -7,7 +7,7 @@ namespace TouchThatDial;
 internal static class TrayIconRenderer
 {
     public static Icon Create(int balance, bool bypassed, bool masterMode, int micLevel = -1, bool mediaMode = false,
-        bool appMode = false, int volumeLevel = -1, bool outputMode = false)
+        bool appMode = false, int volumeLevel = -1, bool outputMode = false, bool grooveMode = false)
     {
         // Master and App Volume modes: the pointer sweeps with the level, like Mic mode.
         bool levelKnob = (masterMode || appMode) && volumeLevel >= 0;
@@ -28,6 +28,7 @@ internal static class TrayIconRenderer
                 : mic ? HudOverlay.TrayChat
                 : mediaMode ? HudOverlay.TrayGame
                 : appMode ? theme.AppAccent
+                : grooveMode ? theme.GrooveAccent
                 : masterMode ? theme.IconRingMaster
                 : theme.IconRing;
             using (var ring = new Pen(ringColor, 2.5f))
@@ -43,6 +44,7 @@ internal static class TrayIconRenderer
                 : mic ? HudOverlay.TrayChat
                 : mediaMode ? HudOverlay.TrayGame
                 : appMode ? theme.AppAccent
+                : grooveMode ? theme.GrooveAccent
                 : masterMode ? theme.IconPointerMaster
                 : balance < 0 ? HudOverlay.TrayGame
                 : balance > 0 ? HudOverlay.TrayChat
@@ -52,7 +54,9 @@ internal static class TrayIconRenderer
             double[] angles = outputMode ? new[] { -Math.PI * 3 / 4, -Math.PI / 4 } : new[] { angle };
             using (var pen = new Pen(pointer, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
-                foreach (double a in angles)
+                // GrooveBox mode: a low-pass curve instead of a pointer, flat and then falling away.
+                if (grooveMode) g.DrawLines(pen, new[] { new PointF(8.5f, 12.5f), new PointF(16.5f, 12.5f), new PointF(22.5f, 21f) });
+                else foreach (double a in angles)
                     g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(a) * r), cy + (float)(Math.Sin(a) * r));
             }
 

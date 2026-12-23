@@ -80,10 +80,15 @@ changes the volume through its own software, or is its own sound card, may not s
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
 | **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
+| **GrooveBox**     | Works the low-pass filter in Four on the Floor, a separate groovebox app: right opens it, left closes it, 5% per detent. Off by default (below) | Blue, a low-pass curve instead of a pointer |
 
 **Audio Output** changes the Windows default output device. If you use a separate *default communications
 device* for voice chat, that one stays as it is; otherwise it moves along. Apps set to a specific output
 in their own settings or in Windows' Volume Mixer don't move.
+
+**GrooveBox** types `+` or `-` into Four on the Floor, and only while that is the window in front. Otherwise it
+types nothing and the HUD says so. The knob press and the Mode Picker leave this mode out until you tick it in
+**Settings… → Dial modes**; **Dial Mode** in the tray menu always has it.
 
 **Media Scrub** picks how to seek from the foreground app:
 
@@ -207,8 +212,8 @@ trailing commas are allowed.
   ],
   "ChordWindowMs": 400,            // both buttons must go down within this many ms (50-2000)
   "DialShortcutMaxGapMs": 0,       // a Ctrl+key whose key follows Ctrl within this many ms counts as the dial's side button, not your keyboard (0-200); 0 = off, D100H preset = 35
-  "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App | Output; null = all modes
-  "PickerModes": null,             // modes the Mode Picker lists (same names); null = all modes
+  "CycleModes": null,              // modes CycleMode steps through: ChatMix | Master | Mic | Media | App | Output | GrooveBox; null = all but GrooveBox
+  "PickerModes": null,             // modes the Mode Picker lists (same names); null = all but GrooveBox
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
   "MasterAfterIdleSeconds": 0,     // back to Master Volume after the dial is left alone this long; 0 = never

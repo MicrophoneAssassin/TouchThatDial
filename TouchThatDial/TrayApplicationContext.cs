@@ -222,6 +222,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.SpotifyDown: TurnMediaApps(-step); break;
             case DialAction.OutputNext: StepOutput(1); break;
             case DialAction.OutputPrevious: StepOutput(-1); break;
+            case DialAction.FilterOpen: TurnFilter(open: true); break;
+            case DialAction.FilterClose: TurnFilter(open: false); break;
         }
     }
 
@@ -270,6 +272,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else _hud.ShowLevel("APP VOLUME", app.App, app.Level, AppAccent);
     }
 
+    private void TurnFilter(bool open)
+    {
+        bool sent = GrooveBox.TurnFilter(open);
+        if (!_config.ShowHud) return;
+        if (sent) _hud.ShowNudge("FILTER", open ? "OPEN" : "CLOSE", open, GrooveAccent);
+        else _hud.ShowMessage("GROOVEBOX", "Four on the Floor isn't in front", AlertAccent);
+    }
+
     /// <summary>Spotify and browsers (YouTube), while a ToggleSpotify button has them switched on.</summary>
     private void TurnMediaApps(int delta)
     {
@@ -313,6 +323,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private static Color MicAccent => HudOverlay.ChatAccent;
     private static Color MasterAccent => HudOverlay.Theme.MasterAccent;
     private static Color AppAccent => HudOverlay.Theme.AppAccent;
+    private static Color GrooveAccent => HudOverlay.Theme.GrooveAccent;
     private static Color OutputAccent => HudOverlay.Theme.ActiveAccent;
     private static Color AlertAccent => HudOverlay.Theme.AlertAccent;
 
@@ -496,9 +507,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.ClosePicker();
     }
 
-    private IReadOnlyList<DialMode> PickerOrder => _config.PickerModes is { Count: > 0 } list ? list : DialModes.All;
+    private IReadOnlyList<DialMode> PickerOrder => DialModes.Resolve(_config.PickerModes);
 
-    private IReadOnlyList<DialMode> CycleOrder => _config.CycleModes is { Count: > 0 } list ? list : DialModes.All;
+    private IReadOnlyList<DialMode> CycleOrder => DialModes.Resolve(_config.CycleModes);
 
     private void CycleToNextMode()
     {
@@ -548,6 +559,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 break;
             case DialMode.App:
                 _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{position}", AppAccent);
+                break;
+            case DialMode.GrooveBox:
+                _hud.ShowMessage("GROOVEBOX MODE", $"Dial works the groovebox filter{position}", GrooveAccent);
                 break;
             case DialMode.Output:
                 IReadOnlyList<OutputDevice> outputs = Array.Empty<OutputDevice>();
@@ -1028,6 +1042,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             DialMode.Media => "Media Scrub mode",
             DialMode.App => "App Volume mode",
+            DialMode.GrooveBox => "GrooveBox mode",
             DialMode.Output => $"Output: {output.Replace("&", "&&")} — Audio Output mode",
             DialMode.Mic => $"Mic volume: {mic} — Mic Volume mode",
             DialMode.Master => $"Balance: {balance} — Master Volume mode",
@@ -1041,6 +1056,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             DialMode.Media => "Touch That Dial — Media Scrub mode",
             DialMode.App => "Touch That Dial — App Volume mode",
+            DialMode.GrooveBox => "Touch That Dial — GrooveBox mode",
             DialMode.Output => $"Touch That Dial — Audio Output mode\n{output}",
             DialMode.Mic => $"Touch That Dial — Mic Volume mode\n{mic}",
             DialMode.Master => $"Touch That Dial — Master Volume mode\n{balance}",
@@ -1055,7 +1071,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             mediaMode: mode == DialMode.Media,
             appMode: mode == DialMode.App,
             volumeLevel: mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1,
-            outputMode: mode == DialMode.Output);
+            outputMode: mode == DialMode.Output,
+            grooveMode: mode == DialMode.GrooveBox);
         _tray.Icon = _icon;
         old?.Dispose();
     }

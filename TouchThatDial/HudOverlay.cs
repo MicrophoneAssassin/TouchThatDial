@@ -104,6 +104,10 @@ internal sealed class HudOverlay : Form
     public void ShowScrub(ScrubResult scrub, Color accent) =>
         Render((g, s, size) => DrawScrub(g, s, size, scrub, accent, Theme, BalanceZoom));
 
+    /// <summary>A step in one direction with no level to show: what moved on the left, arrows on the right.</summary>
+    public void ShowNudge(string label, string value, bool forward, Color accent) =>
+        Render((g, s, size) => DrawNudge(g, s, size, label, value, forward, accent, Theme, BalanceZoom));
+
     /// <summary>Mode / status notification.</summary>
     public void ShowMessage(string title, string detail, Color accent, int? holdMs = null) =>
         Render((g, s, size) => DrawMessage(g, s, size, title, detail, accent, Theme), holdMs);
@@ -478,6 +482,18 @@ internal sealed class HudOverlay : Form
         {
             DrawChevrons(g, s, left, right, cy, scrub.Forward, accent, theme);
         }
+        DrawScanlines(g, panelScale, size, theme);
+    }
+
+    /// <summary>Draws the nudge HUD: label and value on the left, arrows pointing the way it moved.</summary>
+    internal static void DrawNudge(Graphics g, float s, Size size, string label, string value, bool forward, Color accent,
+        HudTheme theme, float zoom = 1f)
+    {
+        DrawPill(g, s, size, theme);
+        float panelScale = s;
+        s *= zoom;
+        var (left, right, cy) = DrawLeftSide(g, s, size, label, value, 1f, accent, theme);
+        DrawChevrons(g, s, left, right, cy, forward, accent, theme);
         DrawScanlines(g, panelScale, size, theme);
     }
 

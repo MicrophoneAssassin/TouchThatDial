@@ -234,6 +234,23 @@ internal static class MediaScrub
         SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
     }
 
+    /// <summary>
+    /// Types one character into the foreground window. Sent as the character itself rather than a key, so it arrives
+    /// the same on every keyboard layout and whether or not Shift is held.
+    /// </summary>
+    internal static void SendChar(char c)
+    {
+        var inputs = new[] { Char(c, up: false), Char(c, up: true) };
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
+            Log.Write($"Typing '{c}' failed (error {Marshal.GetLastWin32Error()})");
+    }
+
+    private static INPUT Char(char c, bool up) => new()
+    {
+        type = 1,
+        U = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = 4u | (up ? 2u : 0) } }, // 4 = KEYEVENTF_UNICODE
+    };
+
     private static INPUT Key(ushort vk, bool up) => new()
     {
         type = 1,

@@ -4,8 +4,8 @@ using System.Drawing.Text;
 namespace TouchThatDial;
 
 /// <summary>The settings chosen in the Settings window. A null color means "use the theme's".</summary>
-/// <param name="CycleModes">Modes the switcher button steps through, in order; null = every mode.</param>
-/// <param name="PickerModes">Modes the Mode Picker lists, in order; null = every mode.</param>
+/// <param name="CycleModes">Modes the switcher button steps through, in order; null = the default modes.</param>
+/// <param name="PickerModes">Modes the Mode Picker lists, in order; null = the default modes.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
     WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme,
@@ -207,7 +207,7 @@ internal sealed class SettingsForm : Form
             var box = new ModernCheckBox
             {
                 Text = text, AccessibleName = $"{DialModes.Name(mode)}: {text}", AutoSize = true,
-                Checked = saved is not { Count: > 0 } || saved.Contains(mode), Margin = new Padding(12, 6, 3, 0),
+                Checked = DialModes.Resolve(saved).Contains(mode), Margin = new Padding(12, 6, 3, 0),
             };
             box.CheckedChanged += (_, _) => RefreshModeBoxes(boxes);
             boxes[mode] = box;
@@ -410,6 +410,7 @@ internal sealed class SettingsForm : Form
         DialMode.Media => "Seeks back and forward in the current player.",
         DialMode.App => "Changes only the volume of the app in front.",
         DialMode.Output => "Switches Windows between your speakers, headphones and other outputs.",
+        DialMode.GrooveBox => "Works the filter in Four on the Floor while it's in front. Off unless you tick it.",
         _ => "",
     };
 
@@ -529,14 +530,14 @@ internal sealed class SettingsForm : Form
 
     /// <summary>
     /// The ticked modes, keeping any order hand-set in config.json (newly ticked modes go at the end).
-    /// null when every mode is ticked in the default order, so future modes join automatically.
+    /// null when exactly the default modes are ticked in the default order, so future modes join automatically.
     /// </summary>
     private static List<DialMode>? ChosenModes(Dictionary<DialMode, CheckBox> boxes, List<DialMode>? saved)
     {
         var on = DialModes.All.Where(m => boxes[m].Checked).ToHashSet();
         var order = (saved ?? new List<DialMode>()).Where(on.Contains).ToList();
         order.AddRange(DialModes.All.Where(m => on.Contains(m) && !order.Contains(m)));
-        return order.SequenceEqual(DialModes.All) ? null : order;
+        return order.SequenceEqual(DialModes.Default) ? null : order;
     }
 
     // ---- Colors --------------------------------------------------------------------------

@@ -21,6 +21,8 @@ internal enum DialAction
     SpotifyDown,
     OutputNext,
     OutputPrevious,
+    FilterOpen,
+    FilterClose,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -325,7 +327,8 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         // Note: injected keys are NOT skipped. Windows delivers the D100H's media keys as injected input
-        // (flags 0x11, scan 0). The only keys this app injects (MediaScrub) are not volume keys, so they cannot loop.
+        // (flags 0x11, scan 0). The only keys this app injects (MediaScrub, GrooveBox) are not volume
+        // keys, so they cannot loop.
 
         if (keyDown && KeySpec.IsVolumeKey(vk)) Touch(); // including turns passed through to Windows
 
@@ -493,6 +496,7 @@ internal sealed class KeyboardHook : IDisposable
                 DialMode.App => (DialAction.AppUp, DialAction.AppDown),
                 DialMode.Output => (DialAction.OutputNext, DialAction.OutputPrevious),
                 DialMode.Mic => (DialAction.MicUp, DialAction.MicDown),
+                DialMode.GrooveBox => (DialAction.FilterOpen, DialAction.FilterClose),
                 _ => null,
             };
             if (turn is (var up, var down))
