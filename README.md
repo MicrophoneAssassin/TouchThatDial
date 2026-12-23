@@ -17,7 +17,11 @@ virtual audio devices or drivers are needed.
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/settings-appearance.png" alt="Settings window with nine HUD themes" width="560">
+  <img src="assets/screenshots/settings-appearance.png" alt="Settings window with HUD themes" width="560">
+</p>
+
+<p align="center">
+  <a href="GALLERY.md">See every theme, font, mode and settings page in the gallery</a>
 </p>
 
 ## Download
