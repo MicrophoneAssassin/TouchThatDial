@@ -29,7 +29,7 @@ Model: Sonnet 5.5 (switch to Opus 5.5 if per-app key handling gets fiddly)
 
 - Dial turn scrubs backward/forward in the foreground player. Targets: **YouTube (in browser) and VLC**.
 - Implementation: inject seek keystrokes to the foreground window.
-  - YouTube: Left/Right (5s) or J/L (10s); requires the player to have focus.
+  - YouTube: the browser's Windows media session; J/L (10s) if it can't seek. Not Left/Right: those change the volume while YouTube's volume slider has focus.
   - VLC: Left/Right and Shift/Alt/Ctrl variants for short/medium/long jumps. **Verify actual step sizes on the user's VLC version.**
 - Detect the foreground app (process name / window title) to choose the key set; fall back to plain Left/Right otherwise.
 - Spotify (and any other app with a seekable Windows media session) is seeked through GlobalSystemMediaTransportControls, so it works without focus: 5 s per tick, 10 s when turning fast. Fallback when the session can't seek: Shift+Left/Right to a focused Spotify. Verified on hardware (focused and background).

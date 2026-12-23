@@ -83,7 +83,8 @@ in their own settings or in Windows' Volume Mixer don't move.
 
 **Media Scrub** picks how to seek from the foreground app:
 
-- **Browsers** (YouTube): Left / Right (5 s), J / L (10 s) when you turn quickly. The player needs focus.
+- **Browsers** (YouTube): seeks through the browser's Windows media session, 5 s per detent, 10 s when you
+  turn quickly. If the browser doesn't offer that, it sends J / L (10 s), which YouTube understands.
 - **VLC**: Shift + Left / Right (short jump), Alt + Left / Right (medium jump) when you turn quickly.
 - **Anything else**, e.g. Spotify: seeks through the Windows media session (the one the volume
   flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.

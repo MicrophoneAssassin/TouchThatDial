@@ -11,11 +11,11 @@ internal readonly record struct ScrubResult(string App, bool Forward, int Second
     TimeSpan? Duration = null);
 
 /// <summary>
-/// Seeks the current player. VLC and browsers in the foreground get keystrokes: browsers (YouTube) use
-/// Left/Right (5 s) and J/L (10 s); VLC uses Shift+Left/Right (short) and Alt+Left/Right (medium).
-/// Anything else goes through the Windows media session (the same one the volume flyout shows), so
-/// Spotify can be scrubbed without focus. If no session can seek, Spotify gets Shift+Left/Right and
-/// other foreground apps plain Left/Right.
+/// Seeks the current player. VLC in the foreground gets keystrokes: Shift+Left/Right (short) and
+/// Alt+Left/Right (medium). Anything else goes through the Windows media session (the same one the volume
+/// flyout shows); a foreground browser (YouTube) only through its own session. If no session can seek,
+/// browsers get J/L (10 s), Spotify gets Shift+Left/Right and other foreground apps plain Left/Right.
+/// Browsers never get Left/Right: YouTube changes the volume with those while its volume slider has focus.
 /// </summary>
 internal static class MediaScrub
 {
@@ -46,12 +46,13 @@ internal static class MediaScrub
         }
         if (Browsers.TryGetValue(proc, out string? browser))
         {
-            Send(fast ? (forward ? VK_L : VK_J) : arrow);
-            return new ScrubResult(browser, forward, fast ? 10 : 5);
+            if (SessionSeek(forward, fast, proc) is { } sought) return sought;
+            Send(forward ? VK_L : VK_J);
+            return new ScrubResult(browser, forward, 10);
         }
 
         bool spotify = IsSpotify(proc);
-        if (SessionSeek(forward, fast, preferSpotify: spotify) is { } seeked) return seeked;
+        if (SessionSeek(forward, fast, proc) is { } seeked) return seeked;
 
         if (spotify)
         {
@@ -75,15 +76,14 @@ internal static class MediaScrub
     private static TimeSpan _targetEnd;        // track length when we seeked: a change means a new track
 
     /// <summary>
-    /// Seeks a media session that supports it: Spotify first if asked, then the current session, then any
-    /// playing one. Returns what it did, or null if no session could seek. Runs on the thread pool and
+    /// Seeks a media session that supports it (see PickSession). Returns what it did, or null if no session could seek. Runs on the thread pool and
     /// waits briefly, so the UI thread never blocks on WinRT.
     /// </summary>
-    private static ScrubResult? SessionSeek(bool forward, bool fast, bool preferSpotify)
+    private static ScrubResult? SessionSeek(bool forward, bool fast, string proc)
     {
         try
         {
-            var task = Task.Run(() => SessionSeekAsync(forward, fast, preferSpotify));
+            var task = Task.Run(() => SessionSeekAsync(forward, fast, proc));
             // A late result may still seek, so don't also fall back to keystrokes on timeout.
             if (task.Wait(1000)) return task.Result;
             Log.Write("Media session seek timed out");
@@ -96,10 +96,10 @@ internal static class MediaScrub
         }
     }
 
-    private static async Task<ScrubResult?> SessionSeekAsync(bool forward, bool fast, bool preferSpotify)
+    private static async Task<ScrubResult?> SessionSeekAsync(bool forward, bool fast, string proc)
     {
         _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        var session = PickSession(_manager, preferSpotify);
+        var session = PickSession(_manager, proc);
         if (session is null)
         {
             if (Environment.TickCount64 - _lastNoSessionLog > 5000)
@@ -121,11 +121,14 @@ internal static class MediaScrub
         var end = timeline.EndTime > timeline.StartTime ? timeline.EndTime : TimeSpan.MaxValue;
 
         // Where the player is now. Spotify only reports every few seconds, so extrapolate while playing.
+        // Browsers may report only on play, pause and seek, so their last report can be much older.
+        var maxAge = Browsers.ContainsKey(proc) ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(1);
         TimeSpan current = timeline.Position;
         if (playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
         {
             var elapsed = DateTimeOffset.Now - timeline.LastUpdatedTime;
-            if (elapsed > TimeSpan.Zero && elapsed < TimeSpan.FromMinutes(1)) current += elapsed;
+            if (elapsed > TimeSpan.Zero && elapsed < maxAge)
+                current += elapsed * (playback.PlaybackRate is double rate and > 0 ? rate : 1);
         }
 
         // Quick turns stack on our own last target, because the player's report lags behind the seek. Only
@@ -156,12 +159,17 @@ internal static class MediaScrub
         _targetTick = now;
         _targetTime = DateTimeOffset.Now;
         TimeSpan? length = end == TimeSpan.MaxValue ? null : end - timeline.StartTime;
-        return new ScrubResult(SessionName(session.SourceAppUserModelId), forward, seconds,
+        string app = Browsers.GetValueOrDefault(proc) ?? SessionName(session.SourceAppUserModelId);
+        return new ScrubResult(app, forward, seconds,
             target - timeline.StartTime, length);
     }
 
+    /// <summary>
+    /// A foreground browser gets only its own session (playing first), so scrubbing YouTube can't move Spotify.
+    /// Otherwise: Spotify if it's in the foreground, then the current session, then any playing one.
+    /// </summary>
     private static GlobalSystemMediaTransportControlsSession? PickSession(
-        GlobalSystemMediaTransportControlsSessionManager manager, bool preferSpotify)
+        GlobalSystemMediaTransportControlsSessionManager manager, string proc)
     {
         static bool CanSeek(GlobalSystemMediaTransportControlsSession s)
         {
@@ -170,13 +178,28 @@ internal static class MediaScrub
         }
 
         var sessions = manager.GetSessions();
-        if (preferSpotify && sessions.FirstOrDefault(s => IsSpotify(s.SourceAppUserModelId) && CanSeek(s)) is { } spotify)
+        if (Browsers.ContainsKey(proc))
+        {
+            // Without a known length the reported position can't be trusted either, so leave those to keystrokes.
+            return sessions
+                .Where(s => IsBrowserSession(s.SourceAppUserModelId, proc) && CanSeek(s)
+                            && s.GetTimelineProperties() is { } t && t.EndTime > t.StartTime)
+                .OrderByDescending(s => s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                .FirstOrDefault();
+        }
+        if (IsSpotify(proc) && sessions.FirstOrDefault(s => IsSpotify(s.SourceAppUserModelId) && CanSeek(s)) is { } spotify)
             return spotify;
         var current = manager.GetCurrentSession();
         if (current is not null && CanSeek(current)) return current;
         return sessions.FirstOrDefault(s => CanSeek(s) &&
             s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
     }
+
+    /// <summary>Whether a session belongs to the browser, e.g. "Chrome", "Chrome._crx_…" (installed app) or "MSEdge".</summary>
+    private static bool IsBrowserSession(string aumid, string proc) =>
+        aumid.Contains(proc.Equals("opera_gx", StringComparison.OrdinalIgnoreCase) ? "opera" : proc, StringComparison.OrdinalIgnoreCase)
+        // Firefox identifies itself by a hash of its install folder; this is the default one.
+        || (proc.Equals("firefox", StringComparison.OrdinalIgnoreCase) && aumid.Contains("308046B0AF4A39CB", StringComparison.OrdinalIgnoreCase));
 
     private static string SessionName(string aumid)
     {

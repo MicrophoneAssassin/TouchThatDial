@@ -338,7 +338,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void OnSpotifyHoldChanged(bool held)
     {
         if (_shutDown || !_config.ShowHud) return;
-        if (held) _hud.ShowMessage("SPOTIFY / YOUTUBE ON", "Dial controls Spotify + YouTube  ·  click again to go back", AppAccent);
+        if (held)
+        {
+            string detail = _hook.EffectiveMode is DialMode.ChatMix or DialMode.Master or DialMode.Media
+                ? "Dial controls Spotify + YouTube  ·  click again to go back"
+                : "Works in ChatMix, Master Volume and Media Scrub modes";
+            _hud.ShowMessage("SPOTIFY / YOUTUBE ON", detail, AppAccent);
+        }
         else _hud.ShowMessage("SPOTIFY / YOUTUBE OFF", "Dial back to normal", AppAccent);
     }
 
