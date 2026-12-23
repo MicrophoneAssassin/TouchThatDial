@@ -32,6 +32,8 @@ internal sealed class AudioMixer : IDisposable
     private readonly Dictionary<string, string> _nameCache = new(StringComparer.Ordinal);
     private readonly HashSet<string> _touched = new(StringComparer.Ordinal); // sessions whose volume we set
     private readonly HashSet<string> _known = new(StringComparer.Ordinal);   // sessions already given the blend
+    // Levels set with the dial (App Volume, Spotify / YouTube), by process name. The blend is applied on top.
+    private readonly Dictionary<string, float> _appLevels = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _ownPid = Environment.ProcessId;
     private List<TrackedSession> _sessions = new();
     private string _deviceSignature = "";
@@ -49,8 +51,6 @@ internal sealed class AudioMixer : IDisposable
     }
 
     public int Balance { get; private set; }
-
-    public string? DeviceName { get; private set; }
 
     public void UpdateConfig(AppConfig config)
     {
@@ -240,7 +240,10 @@ internal sealed class AudioMixer : IDisposable
             try { current = Math.Max(current, s.Control.SimpleAudioVolume.Volume); }
             catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidComObjectException) { }
         }
-        float level = Math.Clamp(current + deltaPercent / 100f, 0f, 1f);
+        // The app can't go above its share of the mix; what is remembered is its level before the mix.
+        float share = Share(matches[0]);
+        float level = Math.Clamp(current + deltaPercent / 100f, 0f, share);
+        _appLevels[name] = ChatMix.BeforeMix(level, share, AppLevel(name));
         bool any = false;
         foreach (var s in matches)
         {
@@ -257,7 +260,7 @@ internal sealed class AudioMixer : IDisposable
     {
         foreach (var session in _sessions)
         {
-            if (_touched.Contains(session.Id)) TrySetVolume(session, 1.0f);
+            if (_touched.Contains(session.Id)) TrySetVolume(session, AppLevel(session.ProcessName));
         }
         _touched.Clear();
         _known.Clear();
@@ -274,21 +277,28 @@ internal sealed class AudioMixer : IDisposable
 
     private void Apply(TrackedSession session)
     {
-        var (game, chat) = ChatMix.Volumes(Balance);
-        switch (Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId))
+        float volume = AppLevel(session.ProcessName) * Share(session);
+        if (Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId) != Bucket.None)
         {
-            case Bucket.Game:
-                if (TrySetVolume(session, game)) _touched.Add(session.Id);
-                break;
-            case Bucket.Chat:
-                if (TrySetVolume(session, chat)) _touched.Add(session.Id);
-                break;
-            default:
-                // A session that used to be in a bucket (e.g. Game Source changed) goes back to 100%.
-                if (_touched.Remove(session.Id)) TrySetVolume(session, 1.0f);
-                break;
+            if (TrySetVolume(session, volume)) _touched.Add(session.Id);
         }
+        // A session that used to be in a bucket (e.g. Game Source changed) goes back to its own level.
+        else if (_touched.Remove(session.Id)) TrySetVolume(session, volume);
     }
+
+    /// <summary>The part of its own level a session gets at the current balance (1 outside Game and Chat).</summary>
+    private float Share(TrackedSession session)
+    {
+        var (game, chat) = ChatMix.Volumes(Balance);
+        return Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId) switch
+        {
+            Bucket.Game => game,
+            Bucket.Chat => chat,
+            _ => 1f,
+        };
+    }
+
+    private float AppLevel(string processName) => _appLevels.GetValueOrDefault(processName, 1f);
 
     private static bool TrySetVolume(TrackedSession session, float volume)
     {
@@ -335,17 +345,6 @@ internal sealed class AudioMixer : IDisposable
         _devices.AddRange(fresh);
         _deviceSignature = signature;
         _sessions = new List<TrackedSession>();
-
-        try
-        {
-            DeviceName = _config.ScanAllOutputDevices
-                ? $"{_devices.Count} output devices"
-                : _devices.FirstOrDefault()?.FriendlyName;
-        }
-        catch (COMException)
-        {
-            DeviceName = null;
-        }
     }
 
     private void RefreshSessions()

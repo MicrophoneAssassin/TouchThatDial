@@ -117,7 +117,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
-| Spotify / YouTube (click on / off) | Click once: the dial changes the volume of Spotify and your browser, whichever is playing, or both if both are. Windows has one volume per browser, so this affects every tab, not just YouTube. Works in every mode, and closes the Mode Picker if it's open. Click again to go back |
+| Spotify / YouTube (click on / off) | Click once: the dial changes the volume of Spotify and your browser, whichever is playing, or both if both are. Windows has one volume per browser, so this affects every tab, not just YouTube. Works in every mode, and closes the Mode Picker if it's open. Click again to go back, or choose a mode (knob press, Mode Picker or tray menu) |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the knob) to apply. It also applies itself after 5 idle seconds. The D100H preset assigns **Ctrl+Y** (its Redo button) to this |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%. The D100H preset assigns **Ctrl+V** (its top-left side button) to this |
@@ -169,7 +169,7 @@ from Start.
 
 **Settings…** in the tray menu opens a window (with a live preview of the HUD) where you can:
 
-- pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Minimal, Neon, Synthwave,
+- pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Neon, Synthwave,
   Retro LCD, Terminal, Frosted Glass), a HUD shape, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, and which modes it and the Mode Picker offer;
@@ -190,8 +190,9 @@ trailing commas are allowed.
   "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
   "GameColor": "#00A5A8",          // ChatMix Game color (HUD and tray icon)
   "ChatColor": "#7B2FBE",          // ChatMix Chat color
-  "Theme": "Dark",                 // Dark | Light | High Contrast | Minimal | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass
+  "Theme": "Dark",                 // Dark | Light | High Contrast | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass
   "Shape": "Theme",                // HUD outline: Theme | Pill | Rounded | Square | Cut
+  "Font": "Theme",                 // HUD font: Theme, or a name from Settings → HUD font (e.g. "VT323", "Poppins")
   "HudOpacity": 90,                // HUD panel opacity in percent (20-100)
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
@@ -248,3 +249,10 @@ turn it back on alongside the buttons.
 - Windows delivers the D100H's keys as *injected* input (they come through a Windows service rather
   than a keyboard driver), so the hook accepts injected keys. If something isn't reacting, use
   **Diagnostics → Log Keys** in the tray menu to see exactly what the dial sends.
+
+## Fonts
+
+The HUD font list has Segoe UI, Bahnschrift and Cascadia Mono from Windows, plus fonts built into the
+app, all under the SIL Open Font License; the license texts are in
+[TouchThatDial/Fonts](TouchThatDial/Fonts): Atkinson Hyperlegible, Poppins, Chakra Petch, Bebas Neue,
+Audiowide (Neon), Righteous (Synthwave), Press Start 2P (Retro LCD) and VT323 (Terminal).

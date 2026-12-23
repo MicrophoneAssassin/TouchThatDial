@@ -91,13 +91,29 @@ internal sealed record HudTheme
     /// <summary>Outline for the thumb at center, where it has no accent ring (for light panels).</summary>
     public Color? ThumbOutline { get; init; }
     public string FontFamily { get; init; } = "Segoe UI";
-    /// <summary>GAME / CHAT label size in logical pixels (monospace fonts run small).</summary>
+    /// <summary>GAME / CHAT label size in logical pixels (some fonts run small).</summary>
     public float LabelFontSize { get; init; } = 10.5f;
     public string NumberFontFamily { get; init; } = "Segoe UI";
     public FontStyle NumberFontStyle { get; init; } = FontStyle.Bold;
+    /// <summary>Evens out fonts that run large or small for their point size.</summary>
+    public float FontScale { get; init; } = 1f;
+
+    /// <summary>Text in the theme's font, <paramref name="size"/> pixels before <see cref="FontScale"/>.</summary>
+    public Font TextFont(float size, FontStyle style) => HudFonts.Create(FontFamily, size * FontScale, style);
+    public Font NumberFont(float size) => HudFonts.Create(NumberFontFamily, size * FontScale, NumberFontStyle);
 
     /// <summary>Logical pixels kept clear around the panel for the glow or shadow.</summary>
     public float Margin => Shadow is not null ? 6f : BorderGlow is not null ? 3f : 0f;
+
+    /// <summary>This theme with the Font setting applied; "Theme" or an unknown name keeps the theme's own.</summary>
+    public HudTheme WithFont(string? name) => HudFonts.Find(name) is not { } font ? this : this with
+    {
+        FontFamily = font.Family,
+        NumberFontFamily = font.Family,
+        NumberFontStyle = FontStyle.Bold,
+        FontScale = font.Scale,
+        LabelFontSize = font.LabelSize,
+    };
 
     /// <summary>This theme with the Shape setting applied.</summary>
     public HudTheme WithShape(HudShape shape) => shape == HudShape.Theme ? this : this with { Shape = shape };
@@ -218,38 +234,11 @@ internal sealed record HudTheme
         IconPointerBypassed = Color.FromArgb(255, 160, 160, 160),
     };
 
-    /// <summary>Slightly see-through pill with no border, quieter track and tick, lighter accents.</summary>
-    public static HudTheme Minimal { get; } = new()
-    {
-        Name = "Minimal",
-        PanelFill = Color.FromArgb(205, 12, 12, 14),
-        PanelBorder = Color.Transparent,
-        Track = Color.FromArgb(40, 255, 255, 255),
-        Tick = Color.FromArgb(90, 255, 255, 255),
-        Thumb = Color.FromArgb(255, 230, 230, 235),
-        ValueText = Color.FromArgb(255, 235, 235, 240),
-        DetailText = Color.FromArgb(200, 255, 255, 255),
-        Neutral = Color.FromArgb(255, 230, 230, 235),
-        MasterAccent = DarkMaster,
-        AppAccent = Color.FromArgb(255, 255, 176, 64),
-        AlertAccent = Color.FromArgb(255, 255, 128, 128),
-        ActiveAccent = Color.FromArgb(255, 110, 220, 140),
-        DefaultGame = Color.FromArgb(255, 0, 191, 194),   // #00BFC2
-        DefaultChat = Color.FromArgb(255, 185, 140, 240), // #B98CF0
-        IconFill = Color.FromArgb(255, 44, 44, 50),
-        IconRing = Color.FromArgb(255, 170, 170, 178),
-        IconRingMaster = DarkMaster,
-        IconRingBypassed = Color.FromArgb(255, 100, 100, 100),
-        IconPointer = Color.FromArgb(255, 230, 230, 235),
-        IconPointerMaster = DarkMaster,
-        IconPointerBypassed = Color.FromArgb(255, 100, 100, 100),
-    };
-
     private static readonly Color NeonCyan = Color.FromArgb(255, 0, 240, 255);
     private static readonly Color NeonGreen = Color.FromArgb(255, 57, 255, 20);
 
-    /// <summary>Cyberpunk: near-black, cut corners, glowing cyan border, cyan / magenta, mono numbers, scanlines.</summary>
-    public static HudTheme Neon { get; } = new()
+    /// <summary>Cyberpunk: near-black, cut corners, glowing cyan border, cyan / magenta, wide techno type, scanlines.</summary>
+    public static HudTheme Neon { get; } = new HudTheme()
     {
         Name = "Neon",
         Shape = HudShape.Cut,
@@ -270,9 +259,6 @@ internal sealed record HudTheme
         ActiveAccent = NeonGreen,
         DefaultGame = NeonCyan,                           // #00F0FF
         DefaultChat = Color.FromArgb(255, 255, 43, 214),  // #FF2BD6
-        FontFamily = "Consolas",
-        LabelFontSize = 12.5f,
-        NumberFontFamily = "Consolas",
         IconFill = Color.FromArgb(255, 8, 6, 16),
         IconRing = NeonCyan,
         IconRingMaster = NeonGreen,
@@ -280,10 +266,10 @@ internal sealed record HudTheme
         IconPointer = Color.FromArgb(255, 230, 255, 255),
         IconPointerMaster = NeonGreen,
         IconPointerBypassed = Color.FromArgb(255, 110, 110, 125),
-    };
+    }.WithFont("Audiowide");
 
     /// <summary>Cyberpunk, the other way: purple-to-magenta gradient, yellow / cyan, pink-and-cyan glitch text.</summary>
-    public static HudTheme Synthwave { get; } = new()
+    public static HudTheme Synthwave { get; } = new HudTheme()
     {
         Name = "Synthwave",
         Shape = HudShape.Rounded,
@@ -312,12 +298,12 @@ internal sealed record HudTheme
         IconPointer = Color.White,
         IconPointerMaster = Color.FromArgb(255, 54, 249, 246),
         IconPointerBypassed = Color.FromArgb(255, 120, 110, 130),
-    };
+    }.WithFont("Righteous");
 
     private static readonly Color LcdInk = Color.FromArgb(255, 28, 36, 16);
 
     /// <summary>Olive LCD with dark "ink", a segmented bar and square corners. Colors are dark ink shades.</summary>
-    public static HudTheme RetroLcd { get; } = new()
+    public static HudTheme RetroLcd { get; } = new HudTheme()
     {
         Name = "Retro LCD",
         Shape = HudShape.Square,
@@ -338,7 +324,6 @@ internal sealed record HudTheme
         ActiveAccent = Color.FromArgb(255, 18, 72, 28),
         DefaultGame = Color.FromArgb(255, 16, 64, 74),    // #10404A
         DefaultChat = Color.FromArgb(255, 84, 24, 84),    // #541854
-        NumberFontFamily = "Consolas",
         IconFill = Color.FromArgb(255, 176, 190, 124),
         IconRing = Color.FromArgb(255, 40, 48, 24),
         IconRingMaster = Color.FromArgb(255, 18, 72, 28),
@@ -346,12 +331,12 @@ internal sealed record HudTheme
         IconPointer = LcdInk,
         IconPointerMaster = Color.FromArgb(255, 18, 72, 28),
         IconPointerBypassed = Color.FromArgb(255, 110, 118, 90),
-    };
+    }.WithFont("Press Start 2P");
 
     private static readonly Color Phosphor = Color.FromArgb(255, 51, 255, 102);
 
-    /// <summary>Green phosphor on black: monospace, segmented bar, square corners, faint scanlines. Chat is amber.</summary>
-    public static HudTheme Terminal { get; } = new()
+    /// <summary>Green phosphor on black: VT323 type, segmented bar, square corners, faint scanlines. Chat is amber.</summary>
+    public static HudTheme Terminal { get; } = new HudTheme()
     {
         Name = "Terminal",
         Shape = HudShape.Square,
@@ -371,9 +356,6 @@ internal sealed record HudTheme
         ActiveAccent = Phosphor,
         DefaultGame = Phosphor,                           // #33FF66
         DefaultChat = Color.FromArgb(255, 255, 176, 0),   // #FFB000
-        FontFamily = "Consolas",
-        LabelFontSize = 12.5f,
-        NumberFontFamily = "Consolas",
         IconFill = Color.FromArgb(255, 4, 10, 4),
         IconRing = Phosphor,
         IconRingMaster = Color.FromArgb(255, 110, 255, 255),
@@ -381,7 +363,7 @@ internal sealed record HudTheme
         IconPointer = Phosphor,
         IconPointerMaster = Color.FromArgb(255, 110, 255, 255),
         IconPointerBypassed = Color.FromArgb(255, 90, 110, 90),
-    };
+    }.WithFont("VT323");
 
     /// <summary>Translucent white with a soft shadow, thin track and light numbers.</summary>
     public static HudTheme FrostedGlass { get; } = new()
@@ -419,7 +401,7 @@ internal sealed record HudTheme
 
     public static IReadOnlyList<HudTheme> All { get; } = new[]
     {
-        Dark, Light, HighContrast, Minimal, Neon, Synthwave, RetroLcd, Terminal, FrostedGlass,
+        Dark, Light, HighContrast, Neon, Synthwave, RetroLcd, Terminal, FrostedGlass,
     };
 
     /// <summary>The theme with this name (case and spaces ignored), or Dark.</summary>

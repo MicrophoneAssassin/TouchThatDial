@@ -16,6 +16,13 @@ internal static class ChatMix
         return (1.0f - (balance / 100.0f), 1.0f);
     }
 
+    /// <summary>
+    /// An app's level before the mix, given what it is set to now and its share of the mix. With no share (mixed all
+    /// the way out) nothing can be told from the volume, so the previous level stays.
+    /// </summary>
+    public static float BeforeMix(float volume, float share, float previous) =>
+        share <= 0f ? previous : Math.Min(1f, volume / share);
+
     public static int Percent(float volume) => (int)Math.Round(volume * 100);
 
     /// <summary>e.g. "Center (100% / 100%)", "Game +30 (100% / 70%)".</summary>

@@ -141,9 +141,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ReturnToMasterIfIdle();
         };
         _pollTimer.Start();
+        OutputSwitcher.RefreshNames();
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        SystemEvents.SessionEnding += OnSessionEnding;
+        SystemEvents.SessionEnded += OnSessionEnded;
         StartupRegistration.RefreshPathIfEnabled();
         StartMenuShortcut.RefreshPathIfEnabled();
         StartMenuShortcut.EnsureOnce();
@@ -404,6 +405,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var outputs = _outputs;
         var device = outputs[_outputIndex];
         _outputs = null;
+        OutputSwitcher.RefreshNames(); // picks up renamed devices for next time
         try
         {
             OutputSwitcher.SetDefault(device.Id);
@@ -451,7 +453,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 ShowPicker();
                 break;
             case PickerSignal.Confirm:
-                FinishPicker();
+                FinishPicker(closeHook: false); // the hook has already closed its own
                 break;
         }
     }
@@ -476,12 +478,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     /// <summary>Applies the highlighted mode and closes the picker (a no-op if it is already closed).</summary>
-    private void FinishPicker()
+    private void FinishPicker(bool closeHook = true)
     {
         _pickerTimeout.Stop();
         if (!_pickerActive) return;
         _pickerActive = false;
-        _hook.ClosePicker();
+        if (closeHook) _hook.ClosePicker();
         var order = PickerOrder;
         // Nothing highlighted: the current mode isn't listed and the dial wasn't turned, so stay in it.
         SetMode(_pickerIndex < 0 ? _hook.Mode : order[Math.Min(_pickerIndex, order.Count - 1)], announce: true);
@@ -511,6 +513,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (mode == DialMode.App) _appLevel = -1; // a different app may be in front by now
         ApplyOutput(announce: false); // leaving Audio Output mode keeps the highlighted device
         _hook.Touch(); // so a mode just chosen gets the full idle time
+        _hook.SpotifyOff(); // choosing a mode takes the dial back from Spotify / YouTube
         _hook.Mode = mode;
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
@@ -527,7 +530,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_hook.Mode == DialMode.Master && !_hook.SpotifyOn) return;
         // Something is still waiting on the dial.
         if (_pickerActive || _outputs is not null || _hook.HoldingMaster || _hook.IsLearning || _hook.Measuring) return;
-        _hook.SpotifyOff();
         SetMode(DialMode.Master, announce: false);
         Log.Write($"Dial idle for {seconds}s: back to Master Volume");
     }
@@ -729,7 +731,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         config.Normalize();
         try
         {
-            ConfigStore.SaveConfig(config);
+            if (ConfigStore.SaveConfig(config) is { } backup)
+            {
+                Log.Write($"config.json had an error; kept a copy at {backup}");
+                Notify($"config.json had an error and was replaced. Your old file is saved as {Path.GetFileName(backup)}.",
+                    ToolTipIcon.Warning);
+            }
         }
         catch (Exception ex)
         {
@@ -850,6 +857,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.DetentsToFull = result.DetentsToFull;
                 config.Theme = result.Theme.Name;
                 config.Shape = result.Shape.ToString();
+                config.Font = result.HudFont;
                 config.HudOpacity = result.Opacity;
                 config.AppTheme = result.AppTheme.ToString();
                 config.CycleModes = result.CycleModes;
@@ -992,7 +1000,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void ApplyThemeFromConfig()
     {
         Ui.SetMode(Ui.ParseMode(_config.AppTheme));
-        var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape)).WithOpacity(_config.HudOpacity);
+        var theme = HudTheme.Find(_config.Theme).WithShape(HudShapes.Parse(_config.Shape)).WithFont(_config.Font).WithOpacity(_config.HudOpacity);
         SetTheme(theme, theme.Game(_config.GameColor), theme.Chat(_config.ChatColor));
     }
 
@@ -1104,7 +1112,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }, null);
     }
 
-    private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => _ui.Send(_ => Shutdown(), null);
+    // Ended, not Ending: a shutdown can still be cancelled while it is only ending, which would leave a dead app running.
+    private void OnSessionEnded(object? sender, SessionEndedEventArgs e) => _ui.Send(_ => Shutdown(), null);
 
     // ---- Shutdown -----------------------------------------------------------------------
 
@@ -1114,7 +1123,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _shutDown = true;
 
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-        SystemEvents.SessionEnding -= OnSessionEnding;
+        SystemEvents.SessionEnded -= OnSessionEnded;
         _pollTimer.Stop();
         _learnTimeout.Stop();
         _outputTimer.Stop();

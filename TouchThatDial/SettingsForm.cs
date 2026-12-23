@@ -9,10 +9,10 @@ namespace TouchThatDial;
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
     WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme,
-    int IdleSeconds);
+    int IdleSeconds, string HudFont);
 
 /// <summary>
-/// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, colors, live preview),
+/// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, font, colors, live preview),
 /// the modes the switcher steps through, the dial's buttons, and how far the dial turns to reach 100%.
 /// </summary>
 internal sealed class SettingsForm : Form
@@ -23,6 +23,7 @@ internal sealed class SettingsForm : Form
 
     private HudTheme _theme;
     private HudShape _shape;
+    private string _font;
     private Color? _game; // null = the theme's own color
     private Color? _chat;
 
@@ -38,6 +39,7 @@ internal sealed class SettingsForm : Form
     private readonly Panel _pageHost;
     private readonly List<ThemeTile> _themeTiles = new();
     private readonly ComboBox _shapeBox;
+    private readonly ComboBox _fontBox;
     private readonly ModernSlider _opacity;
     private readonly ComboBox _appTheme;
     private readonly Label _opacityLabel;
@@ -86,6 +88,7 @@ internal sealed class SettingsForm : Form
         _previewTheme = preview;
         _theme = HudTheme.Find(config.Theme);
         _shape = HudShapes.Parse(config.Shape);
+        _font = HudFonts.Find(config.Font)?.Family ?? HudFonts.ThemeDefault;
         _game = HudTheme.IsDefaultColor(config.GameColor, AppConfig.DefaultGameColor) ? null : ColorText.Parse(config.GameColor, AppConfig.DefaultGameColor);
         _chat = HudTheme.IsDefaultColor(config.ChatColor, AppConfig.DefaultChatColor) ? null : ColorText.Parse(config.ChatColor, AppConfig.DefaultChatColor);
 
@@ -127,6 +130,18 @@ internal sealed class SettingsForm : Form
         _shapeBox.SelectedIndexChanged += (_, _) =>
         {
             if (_shapeBox.SelectedIndex >= 0) { _shape = HudShapes.All[_shapeBox.SelectedIndex]; RefreshPreview(); }
+        };
+        _fontBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left, AccessibleName = "HUD font",
+        };
+        _fontBox.Items.Add("Theme's own");
+        foreach (var font in HudFonts.All) _fontBox.Items.Add(font.Family);
+        _fontBox.SelectedIndex = Math.Max(0, _fontBox.Items.IndexOf(_font));
+        _fontBox.SelectedIndexChanged += (_, _) =>
+        {
+            _font = _fontBox.SelectedIndex > 0 ? (string)_fontBox.SelectedItem! : HudFonts.ThemeDefault;
+            RefreshPreview();
         };
         _opacity = new ModernSlider
         {
@@ -175,6 +190,7 @@ internal sealed class SettingsForm : Form
             Heading("Theme"),
             gallery,
             Row(Caption("HUD shape"), _shapeBox),
+            Row(Caption("HUD font"), _fontBox),
             Row(Caption("Opacity"), _opacity, _opacityLabel),
             Heading("Settings window"),
             Row(Caption("Window theme"), _appTheme),
@@ -294,7 +310,9 @@ internal sealed class SettingsForm : Form
         // ---- Buttons ---------------------------------------------------------------------
         var saveButton = new ModernButton { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 0), Primary = true };
         saveButton.Click += (_, _) => SaveAndClose();
-        var cancelButton = new ModernButton { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 0), DialogResult = DialogResult.Cancel };
+        var cancelButton = new ModernButton { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 0) };
+        // The window isn't modal, so a DialogResult alone wouldn't close it. Esc clicks this button too.
+        cancelButton.Click += (_, _) => Close();
         var buttons = new FlowLayoutPanel
         {
             Height = 56, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom,
@@ -549,10 +567,11 @@ internal sealed class SettingsForm : Form
         _preview.GameColor = Game;
         _preview.ChatColor = Chat;
         _opacityLabel.Text = $"{_opacity.Value}%";
-        _preview.Theme = _theme.WithShape(_shape).WithOpacity(_opacity.Value);
+        var look = _theme.WithShape(_shape).WithFont(_font).WithOpacity(_opacity.Value);
+        _preview.Theme = look;
         _preview.Invalidate();
-        foreach (var tile in _themeTiles) tile.SetLook(_shape, _game, _chat);
-        _previewTheme(_theme.WithShape(_shape).WithOpacity(_opacity.Value), Game, Chat);
+        foreach (var tile in _themeTiles) tile.SetLook(_shape, _font, _game, _chat);
+        _previewTheme(look, Game, Chat);
     }
 
     // ---- Dial range ------------------------------------------------------------------------
@@ -642,7 +661,7 @@ internal sealed class SettingsForm : Form
         StopLearning("");
         _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenModes(_modeBoxes, _savedCycle), ChosenModes(_pickerBoxes, _savedPicker), _buttons, _chords, _opacity.Value,
             WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex),
-            _idleChoices[Math.Max(0, _idle.SelectedIndex)]));
+            _idleChoices[Math.Max(0, _idle.SelectedIndex)], _font));
         Close();
     }
 
@@ -727,6 +746,7 @@ internal sealed class SettingsForm : Form
         private const int HudLogicalWidth = 345; // narrower than the real HUD: shortens the track, keeps the text readable
 
         private HudShape _shape;
+        private string _font = HudFonts.ThemeDefault;
         private Color? _game, _chat;
 
         public HudTheme HudTheme { get; }
@@ -741,11 +761,11 @@ internal sealed class SettingsForm : Form
             Cursor = Cursors.Hand;
         }
 
-        /// <summary>The shape and any colors the user picked, so each tile shows what choosing it would give.</summary>
-        public void SetLook(HudShape shape, Color? game, Color? chat)
+        /// <summary>The shape, font and any colors the user picked, so each tile shows what choosing it would give.</summary>
+        public void SetLook(HudShape shape, string font, Color? game, Color? chat)
         {
-            if (_shape == shape && _game == game && _chat == chat) return;
-            (_shape, _game, _chat) = (shape, game, chat);
+            if (_shape == shape && _font == font && _game == game && _chat == chat) return;
+            (_shape, _font, _game, _chat) = (shape, font, game, chat);
             Invalidate();
         }
 
@@ -778,7 +798,7 @@ internal sealed class SettingsForm : Form
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.TranslateTransform((Width - size.Width) / 2f, (Height - nameHeight - size.Height) / 2f);
-            HudOverlay.DrawBalance(g, s, size, -40, _game ?? HudTheme.DefaultGame, _chat ?? HudTheme.DefaultChat, HudTheme.WithShape(_shape));
+            HudOverlay.DrawBalance(g, s, size, -40, _game ?? HudTheme.DefaultGame, _chat ?? HudTheme.DefaultChat, HudTheme.WithShape(_shape).WithFont(_font));
             g.Restore(state);
 
             var name = new Rectangle(0, Height - nameHeight, Width, nameHeight);

@@ -47,13 +47,16 @@ internal readonly record struct ResolvedChord(int VkA, uint ModsA, int VkB, uint
 /// <summary>
 /// Global WH_KEYBOARD_LL hook. It swallows the media volume keys and turns them into ChatMix or
 /// master-volume actions depending on the current mode, and it swallows the keys bound to the dial's
-/// buttons. The callback runs on the installing (UI) thread and must return quickly, so all real work
-/// is posted back to the UI message loop instead of being done inside the hook.
+/// buttons. The hook has a thread of its own, so audio calls and drawing on the UI thread never hold up typing.
+/// All real work is posted to the UI message loop; state shared between the two threads is guarded by _gate.
 /// </summary>
 internal sealed class KeyboardHook : IDisposable
 {
     private readonly LowLevelKeyboardProc _proc; // keep a reference so the GC never collects the delegate
     private readonly SynchronizationContext _ui;
+    private readonly object _gate = new();
+    private Thread? _thread;
+    private SynchronizationContext? _hookContext;
     private readonly HashSet<int> _swallowedDown = new(); // keys whose press we took, so we also take the release
     private IntPtr _hook;
     private Action<string?, bool>? _learn;
@@ -100,14 +103,28 @@ internal sealed class KeyboardHook : IDisposable
     public void Touch() => LastUsed = Environment.TickCount64;
 
     /// <summary>Switches Spotify / YouTube volume off without announcing it.</summary>
-    public void SpotifyOff() => _spotifyOn = false;
+    public void SpotifyOff()
+    {
+        lock (_gate) _spotifyOn = false;
+    }
 
     /// <summary>Diagnostics: write every key press the hook sees to log.txt.</summary>
     public bool LogKeys { get; set; }
 
-    public IReadOnlyList<ResolvedBinding> Bindings { get; set; } = Array.Empty<ResolvedBinding>();
+    private IReadOnlyList<ResolvedBinding> _bindings = Array.Empty<ResolvedBinding>();
+    private IReadOnlyList<ResolvedChord> _chords = Array.Empty<ResolvedChord>();
 
-    public IReadOnlyList<ResolvedChord> Chords { get; set; } = Array.Empty<ResolvedChord>();
+    public IReadOnlyList<ResolvedBinding> Bindings
+    {
+        get => _bindings;
+        set { lock (_gate) _bindings = value; }
+    }
+
+    public IReadOnlyList<ResolvedChord> Chords
+    {
+        get => _chords;
+        set { lock (_gate) { _chords = value; _chordIndex = -1; } }
+    }
 
     /// <summary>Both buttons of a chord must go down within this many ms of each other.</summary>
     public uint ChordWindowMs { get; set; } = 400;
@@ -175,8 +192,11 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Closes the picker without raising anything (the app calls this when it finishes or cancels).</summary>
     public void ClosePicker()
     {
-        _pickerOpen = false;
-        _pickerHeldVk = -1;
+        lock (_gate)
+        {
+            _pickerOpen = false;
+            _pickerHeldVk = -1;
+        }
     }
 
     private void Signal(PickerSignal signal) => _ui.Post(_ => PickerInput?.Invoke(signal), null);
@@ -200,23 +220,47 @@ internal sealed class KeyboardHook : IDisposable
 
     public void Install()
     {
-        if (_hook != IntPtr.Zero) return;
-        _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
-        if (_hook == IntPtr.Zero)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not install the low-level keyboard hook.");
+        StartThread();
+        _hookContext!.Send(_ =>
+        {
+            if (_hook != IntPtr.Zero) return;
+            _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+            if (_hook == IntPtr.Zero)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not install the low-level keyboard hook.");
+        }, null);
     }
 
-    public void Uninstall()
+    public void Uninstall() => _hookContext?.Send(_ =>
     {
         if (_hook == IntPtr.Zero) return;
         UnhookWindowsHookEx(_hook);
         _hook = IntPtr.Zero;
-        _swallowedDown.Clear();
-        _modDown.Clear();
-        _holdVk = -1;
-        _spotifyOn = false;
-        _chordIndex = -1;
-        ClosePicker();
+        lock (_gate)
+        {
+            _swallowedDown.Clear();
+            _modDown.Clear();
+            _holdVk = -1;
+            _spotifyOn = false;
+            _chordIndex = -1;
+            ClosePicker();
+        }
+    }, null);
+
+    /// <summary>Starts the thread Windows calls the hook on. It only pumps messages and runs the callback.</summary>
+    private void StartThread()
+    {
+        if (_thread is not null) return;
+        using var ready = new ManualResetEventSlim();
+        _thread = new Thread(() =>
+        {
+            _hookContext = new WindowsFormsSynchronizationContext();
+            ready.Set();
+            Application.Run();
+        })
+        { IsBackground = true, Name = "Keyboard hook", Priority = ThreadPriority.Highest };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+        ready.Wait();
     }
 
     /// <summary>Windows can silently drop a slow LL hook (e.g. after sleep); re-installing is cheap.</summary>
@@ -230,14 +274,34 @@ internal sealed class KeyboardHook : IDisposable
     /// Captures the next key press (other than volume keys and bare modifiers) and reports it as a key spec
     /// such as "F13" or "Ctrl+Shift+F1". Esc reports null (cancelled). The captured key is swallowed.
     /// </summary>
-    public void BeginLearn(Action<string?, bool> onCaptured) => _learn = onCaptured; // (spec, wasInjected)
+    public void BeginLearn(Action<string?, bool> onCaptured) // (spec, wasInjected)
+    {
+        lock (_gate) _learn = onCaptured;
+    }
 
-    public void CancelLearn() => _learn = null;
+    public void CancelLearn()
+    {
+        lock (_gate) _learn = null;
+    }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode < 0) return CallNextHookEx(_hook, nCode, wParam, lParam);
 
+        try
+        {
+            lock (_gate) return HandleKey(nCode, wParam, lParam);
+        }
+        catch (Exception ex)
+        {
+            // Nothing on this thread would catch it. Let the key through.
+            _ui.Post(_ => Log.Write("Keyboard hook failed", ex), null);
+            return CallNextHookEx(_hook, nCode, wParam, lParam);
+        }
+    }
+
+    private IntPtr HandleKey(int nCode, IntPtr wParam, IntPtr lParam)
+    {
         var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
         int vk = (int)data.vkCode;
         int msg = wParam.ToInt32();
@@ -261,7 +325,7 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         // Note: injected keys are NOT skipped. Windows delivers the D100H's media keys as injected input
-        // (flags 0x11, scan 0), and this app never injects keys itself, so there is no loop to guard against.
+        // (flags 0x11, scan 0). The only keys this app injects (MediaScrub) are not volume keys, so they cannot loop.
 
         if (keyDown && KeySpec.IsVolumeKey(vk)) Touch(); // including turns passed through to Windows
 
@@ -367,6 +431,7 @@ internal sealed class KeyboardHook : IDisposable
                     }
                     else
                     {
+                        _spotifyOn = false; // the picker takes the dial back from Spotify / YouTube
                         _pickerOpen = true;
                         _pickerHeldVk = vk;
                         _pickerDownTime = data.time;
@@ -401,18 +466,23 @@ internal sealed class KeyboardHook : IDisposable
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
                 return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
 
-            // Spotify volume switched on: turning changes Spotify's volume, whatever the mode. The wheel press is
-            // swallowed meanwhile.
-            if (_spotifyOn)
+            // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume. It also
+            // switches Spotify volume off.
+            if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
             {
-                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
+                if (keyDown)
+                {
+                    _spotifyOn = false;
+                    _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                }
                 return (IntPtr)1;
             }
 
-            // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume.
-            if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
+            // Spotify volume switched on: turning changes Spotify's volume, whatever the mode. A wheel press that
+            // doesn't cycle modes is swallowed meanwhile.
+            if (_spotifyOn)
             {
-                if (keyDown) _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
                 return (IntPtr)1;
             }
 
@@ -501,5 +571,12 @@ internal sealed class KeyboardHook : IDisposable
 
     private void Raise(DialAction action) => _ui.Post(_ => ActionRequested?.Invoke(action), null);
 
-    public void Dispose() => Uninstall();
+    public void Dispose()
+    {
+        Uninstall();
+        _hookContext?.Post(_ => Application.ExitThread(), null);
+        _thread?.Join(1000);
+        _thread = null;
+        _hookContext = null;
+    }
 }

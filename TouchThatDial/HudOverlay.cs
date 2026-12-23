@@ -359,8 +359,8 @@ internal sealed class HudOverlay : Form
     private static void DrawSide(Graphics g, RectangleF area, string label, string value, float emphasis, Color accent,
         StringAlignment align, float s, HudTheme theme)
     {
-        using var labelFont = new Font(theme.FontFamily, theme.LabelFontSize * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var valueFont = new Font(theme.NumberFontFamily, 19f * s, theme.NumberFontStyle, GraphicsUnit.Pixel);
+        using var labelFont = theme.TextFont(theme.LabelFontSize * s, FontStyle.Bold);
+        using var valueFont = theme.NumberFont(19f * s);
         using var format = OneLine(align);
 
         float cy = area.Height / 2f;
@@ -461,8 +461,10 @@ internal sealed class HudOverlay : Form
         s *= zoom;
 
         string label = string.IsNullOrEmpty(scrub.App) ? "SCRUB" : scrub.App.ToUpperInvariant();
+        // The pixel font draws the true minus sign down at the baseline, like an underscore.
+        string minus = theme.NumberFontFamily == "Press Start 2P" ? "-" : "−";
         string value = scrub.Seconds > 0
-            ? $"{(scrub.Forward ? "+" : "−")}{scrub.Seconds}s"
+            ? $"{(scrub.Forward ? "+" : minus)}{scrub.Seconds}s"
             : scrub.Forward ? "FWD" : "BACK";
         var (left, right, cy) = DrawLeftSide(g, s, size, label, value, 1f, accent, theme);
 
@@ -494,7 +496,7 @@ internal sealed class HudOverlay : Form
     private static float DrawCaption(Graphics g, float s, float left, float right, float cy, string? caption, HudTheme theme)
     {
         if (string.IsNullOrEmpty(caption)) return cy;
-        using var font = new Font(theme.FontFamily, 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var font = theme.TextFont(12.5f * s, FontStyle.Regular);
         using var brush = new SolidBrush(theme.DetailText);
         using var format = OneLine(StringAlignment.Center);
         g.DrawString(caption, font, brush, new RectangleF(left, cy - 24 * s, right - left, 18 * s), format);
@@ -551,8 +553,8 @@ internal sealed class HudOverlay : Form
     {
         DrawPill(g, s, size, theme);
         float h = size.Height, cy = h / 2f;
-        using var titleFont = new Font(theme.FontFamily, 15.75f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var detailFont = new Font(theme.FontFamily, 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var titleFont = theme.TextFont(15.75f * s, FontStyle.Bold);
+        using var detailFont = theme.TextFont(13.5f * s, FontStyle.Regular);
         using var format = OneLine(StringAlignment.Center);
         using var titleBrush = new SolidBrush(accent);
         using var detailBrush = new SolidBrush(theme.DetailText);
@@ -565,9 +567,9 @@ internal sealed class HudOverlay : Form
         int top, int rows, Color accent, HudTheme theme)
     {
         DrawPill(g, s, size, theme);
-        using var titleFont = new Font(theme.FontFamily, 15.25f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var rowFont = new Font(theme.FontFamily, 17.75f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var selFont = new Font(theme.FontFamily, 17.75f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var titleFont = theme.TextFont(15.25f * s, FontStyle.Bold);
+        using var rowFont = theme.TextFont(17.75f * s, FontStyle.Regular);
+        using var selFont = theme.TextFont(17.75f * s, FontStyle.Bold);
         using var format = OneLine(StringAlignment.Center);
         using var titleBrush = new SolidBrush(accent);
         using var rowBrush = new SolidBrush(theme.DetailText);

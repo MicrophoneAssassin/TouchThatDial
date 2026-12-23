@@ -61,7 +61,7 @@ public enum ButtonAction
     /// quick tap, the picker stays open instead: turn to pick, then tap again (or press the wheel) to confirm.
     /// </summary>
     ModePicker,
-    /// <summary>Click on / click off: while on, the dial changes the volume of Spotify and browsers (YouTube), whichever is playing, in every mode.</summary>
+    /// <summary>Click on / click off: while on, the dial changes the volume of Spotify and browsers (YouTube), whichever is playing, in every mode, until a mode is chosen.</summary>
     ToggleSpotify,
     /// <summary>Pause / resume the hook (works while paused too).</summary>
     TogglePause,
@@ -157,6 +157,9 @@ public sealed class AppConfig
 
     /// <summary>HUD outline: Theme (the theme's own), Pill, Rounded, Square or Cut. Unknown = Theme.</summary>
     public string Shape { get; set; } = nameof(HudShape.Theme);
+
+    /// <summary>HUD font: Theme (the theme's own) or a name from the Settings list. Unknown = Theme.</summary>
+    public string Font { get; set; } = HudFonts.ThemeDefault;
 
     /// <summary>Look of the Settings window and tray menu: System (follow Windows), Light or Dark.</summary>
     public string AppTheme { get; set; } = nameof(AppThemeMode.System);
@@ -291,6 +294,7 @@ public sealed class AppConfig
         ChatColor = ColorText.Format(ColorText.Parse(ChatColor, DefaultChatColor));
         Theme = HudTheme.Find(Theme).Name;
         Shape = HudShapes.Parse(Shape).ToString();
+        Font = HudFonts.Find(Font)?.Family ?? HudFonts.ThemeDefault;
         HudOpacity = Math.Clamp(HudOpacity, 20, 100);
         MasterVolumeStep = Math.Clamp(MasterVolumeStep, 1, 20);
         HudTimeoutMs = Math.Clamp(HudTimeoutMs, 250, 10_000);
@@ -435,10 +439,31 @@ internal static class ConfigStore
         }
     }
 
-    public static void SaveConfig(AppConfig config)
+    /// <summary>Writes config.json. Returns where the old file was copied if it couldn't be read, else null.</summary>
+    public static string? SaveConfig(AppConfig config)
     {
         Directory.CreateDirectory(Folder);
+        string? backup = BackUpIfBroken(ConfigPath);
         File.WriteAllText(ConfigPath, JsonSerializer.Serialize(config, Options));
+        return backup;
+    }
+
+    /// <summary>Keeps a copy of a config file with a mistake in it, so saving over it doesn't lose what was there.</summary>
+    internal static string? BackUpIfBroken(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            ParseConfig(File.ReadAllText(path));
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            string backup = Path.Combine(Path.GetDirectoryName(path)!,
+                $"{Path.GetFileNameWithoutExtension(path)}.broken-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Copy(path, backup, overwrite: true);
+            return backup;
+        }
     }
 
     public static AppState LoadState()
