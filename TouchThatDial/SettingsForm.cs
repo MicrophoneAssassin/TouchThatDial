@@ -8,7 +8,8 @@ namespace TouchThatDial;
 /// <param name="PickerModes">Modes the Mode Picker lists, in order; null = every mode.</param>
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
-    WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme);
+    WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme,
+    int IdleSeconds);
 
 /// <summary>
 /// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, colors, live preview),
@@ -63,6 +64,8 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _sideButtons;
     private readonly int _savedGapMs;
     private readonly ComboBox _wheelPress;
+    private readonly ComboBox _idle;
+    private readonly List<int> _idleChoices; // seconds, matching _idle's items
 
     private readonly NumericUpDown _detents;
     private readonly Label _perDetent;
@@ -207,8 +210,14 @@ internal sealed class SettingsForm : Form
         _wheelPress = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Anchor = AnchorStyles.Left };
         foreach (var press in WheelPresses) _wheelPress.Items.Add(DescribeWheelPress(press));
         _wheelPress.SelectedIndex = Math.Max(0, Array.IndexOf(WheelPresses, config.WheelPress));
+        _idle = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left };
+        // A time hand-set in config.json is listed too, so saving doesn't change it.
+        _idleChoices = new[] { 0, 30, 60, 300, 900, 1800, config.MasterAfterIdleSeconds }.Distinct().Order().ToList();
+        foreach (int seconds in _idleChoices) _idle.Items.Add(DescribeIdle(seconds));
+        _idle.SelectedIndex = _idleChoices.IndexOf(config.MasterAfterIdleSeconds);
         AddPage("Dial modes", "Choose what pressing the knob does, and where each mode shows up.",
             Row(Caption("Knob press / Mute key"), _wheelPress),
+            Row(Caption("Return to Master Volume when idle"), _idle),
             Heading("Show each mode in"),
             modeList,
             Hint("Knob press also covers buttons set to Cycle Dial Mode. Each needs at least one mode. The tray menu always lists every mode."));
@@ -394,6 +403,14 @@ internal sealed class SettingsForm : Form
         WheelPressAction.ResetBalance => "Resets ChatMix to center",
         WheelPressAction.PassThrough => "Mutes Windows as usual",
         _ => press.ToString(),
+    };
+
+    private static string DescribeIdle(int seconds) => seconds switch
+    {
+        0 => "Never",
+        60 => "After 1 minute",
+        _ when seconds % 60 == 0 => $"After {seconds / 60} minutes",
+        _ => $"After {seconds} seconds",
     };
 
     // ---- Dial buttons ----------------------------------------------------------------------
@@ -624,7 +641,8 @@ internal sealed class SettingsForm : Form
         if (_measuring) FinishMeasuring(apply: true);
         StopLearning("");
         _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenModes(_modeBoxes, _savedCycle), ChosenModes(_pickerBoxes, _savedPicker), _buttons, _chords, _opacity.Value,
-            WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex)));
+            WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex),
+            _idleChoices[Math.Max(0, _idle.SelectedIndex)]));
         Close();
     }
 

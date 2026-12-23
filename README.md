@@ -206,6 +206,7 @@ trailing commas are allowed.
   "PickerModes": null,             // modes the Mode Picker lists (same names); null = all modes
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
+  "MasterAfterIdleSeconds": 0,     // back to Master Volume after the dial is left alone this long; 0 = never
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume
   "MasterVolumeStep": 2,           // used when MasterVolumeMethod = Direct
   "ShowHud": true,

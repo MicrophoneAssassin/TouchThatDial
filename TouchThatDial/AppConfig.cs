@@ -249,6 +249,12 @@ public sealed class AppConfig
     /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode.</summary>
     public List<DialMode>? PickerModes { get; set; }
 
+    /// <summary>
+    /// Go back to Master Volume (and switch Spotify / YouTube off) once the dial has been left alone this many
+    /// seconds (0-86400). 0 (the default) = stay in whatever mode was chosen.
+    /// </summary>
+    public int MasterAfterIdleSeconds { get; set; }
+
     /// <summary>Also treat Shift + turn as Master Volume (off by default; the dial buttons replace it).</summary>
     public bool ShiftForMasterVolume { get; set; }
 
@@ -302,6 +308,7 @@ public sealed class AppConfig
         {
             if (b.Action == ButtonAction.ToggleMode) b.Action = ButtonAction.CycleMode;
         }
+        MasterAfterIdleSeconds = Math.Clamp(MasterAfterIdleSeconds, 0, 86_400);
         ChordWindowMs = Math.Clamp(ChordWindowMs, 50, 2_000);
         DialShortcutMaxGapMs = Math.Clamp(DialShortcutMaxGapMs, 0, 200);
         ChordBindings = (ChordBindings ?? new())

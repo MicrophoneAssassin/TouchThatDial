@@ -93,6 +93,15 @@ internal sealed class KeyboardHook : IDisposable
 
     public WheelPressAction WheelPress { get; set; } = WheelPressAction.CycleMode;
 
+    /// <summary>When the dial or one of its buttons was last used (Environment.TickCount64).</summary>
+    public long LastUsed { get; private set; } = Environment.TickCount64;
+
+    /// <summary>Counts as using the dial, e.g. a mode picked from the tray menu.</summary>
+    public void Touch() => LastUsed = Environment.TickCount64;
+
+    /// <summary>Switches Spotify / YouTube volume off without announcing it.</summary>
+    public void SpotifyOff() => _spotifyOn = false;
+
     /// <summary>Diagnostics: write every key press the hook sees to log.txt.</summary>
     public bool LogKeys { get; set; }
 
@@ -254,6 +263,8 @@ internal sealed class KeyboardHook : IDisposable
         // Note: injected keys are NOT skipped. Windows delivers the D100H's media keys as injected input
         // (flags 0x11, scan 0), and this app never injects keys itself, so there is no loop to guard against.
 
+        if (keyDown && KeySpec.IsVolumeKey(vk)) Touch(); // including turns passed through to Windows
+
         // Release of a key whose press we swallowed: swallow it too.
         if (!keyDown && _swallowedDown.Remove(vk))
         {
@@ -305,6 +316,7 @@ internal sealed class KeyboardHook : IDisposable
             && (CompletesChord(chordIndex, sideA, data.time) || Bindings.Count == 0 || !TryMatchBinding(vk, fromDial, out _)))
         {
             if (Bypassed) return CallNextHookEx(_hook, nCode, wParam, lParam);
+            Touch();
 
             if (_swallowedDown.Add(vk)) // not an auto-repeat
             {
@@ -329,6 +341,7 @@ internal sealed class KeyboardHook : IDisposable
         {
             if (Bypassed && binding.Action != ButtonAction.TogglePause)
                 return CallNextHookEx(_hook, nCode, wParam, lParam);
+            Touch();
 
             bool autoRepeat = !_swallowedDown.Add(vk);
             if (!autoRepeat)

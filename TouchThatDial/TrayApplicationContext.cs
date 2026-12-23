@@ -135,7 +135,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ApplySettings(showHotkeyErrors: true);
 
         _pollTimer = new System.Windows.Forms.Timer { Interval = _config.SessionRefreshMs };
-        _pollTimer.Tick += (_, _) => SafePoll();
+        _pollTimer.Tick += (_, _) =>
+        {
+            SafePoll();
+            ReturnToMasterIfIdle();
+        };
         _pollTimer.Start();
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -506,9 +510,26 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (mode == DialMode.App) _appLevel = -1; // a different app may be in front by now
         ApplyOutput(announce: false); // leaving Audio Output mode keeps the highlighted device
+        _hook.Touch(); // so a mode just chosen gets the full idle time
         _hook.Mode = mode;
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
+    }
+
+    /// <summary>
+    /// Puts an abandoned dial back on Master Volume. Silently: nobody is using it, and a HUD would pop up over
+    /// whatever is on screen. The tray icon shows the change.
+    /// </summary>
+    private void ReturnToMasterIfIdle()
+    {
+        int seconds = _config.MasterAfterIdleSeconds;
+        if (_shutDown || _bypassed || seconds == 0 || Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
+        if (_hook.Mode == DialMode.Master && !_hook.SpotifyOn) return;
+        // Something is still waiting on the dial.
+        if (_pickerActive || _outputs is not null || _hook.HoldingMaster || _hook.IsLearning || _hook.Measuring) return;
+        _hook.SpotifyOff();
+        SetMode(DialMode.Master, announce: false);
+        Log.Write($"Dial idle for {seconds}s: back to Master Volume");
     }
 
     private void AnnounceMode(DialMode mode, bool holding)
@@ -836,6 +857,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.ButtonBindings = result.Buttons;
                 config.ChordBindings = result.Chords;
                 config.WheelPress = result.WheelPress;
+                config.MasterAfterIdleSeconds = result.IdleSeconds;
                 config.DialShortcutMaxGapMs = result.ShortcutGapMs;
             });
             // A mode just taken out of the switcher shouldn't stay active with no way to cycle back to it.
