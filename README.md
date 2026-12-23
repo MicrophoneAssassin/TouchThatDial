@@ -175,9 +175,10 @@ from Start.
 **Settings…** in the tray menu opens a window (with a live preview of the HUD) where you can:
 
 - pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Neon, Synthwave,
-  Retro LCD, Terminal, Frosted Glass), a HUD shape, and how see-through the HUD panel is (opacity,
+  Retro LCD, Terminal, Frosted Glass), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
-- choose what pressing the knob does, and which modes it and the Mode Picker offer;
+- choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
+  back to Master Volume after being left idle;
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - set how far the dial turns to reach 100% Game or 100% Chat. Type the number of detents, or click
