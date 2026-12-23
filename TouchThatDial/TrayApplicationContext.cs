@@ -26,7 +26,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _pollTimer;
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
     private readonly System.Windows.Forms.Timer _pickerTimeout = new() { Interval = 5_000 }; // idle picker confirms itself
-    private readonly System.Windows.Forms.Timer _outputTimer = new() { Interval = 800 }; // switch once the dial rests
+    private readonly System.Windows.Forms.Timer _outputTimer = new() { Interval = 1_200 }; // switch once the dial rests
     private IReadOnlyList<OutputDevice>? _outputs; // non-null while a turn is waiting to be applied
     private int _outputIndex;
     private bool _pickerActive;
@@ -379,10 +379,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         int count = _outputs.Count;
         _outputIndex = _outputIndex < 0 ? 0 : (_outputIndex + direction + count) % count;
-        const int rows = HudOverlay.PickerVisibleRows;
-        int top = Math.Clamp(_outputIndex - rows / 2, 0, Math.Max(0, count - rows));
-        _hud.ShowList("AUDIO OUTPUT", _outputs.Select(d => d.Name).ToList(), _outputIndex, top, OutputAccent);
+        ShowOutputList("AUDIO OUTPUT  ·  stop turning to switch", _outputs, _outputIndex);
         _outputTimer.Start();
+    }
+
+    /// <summary>Shows every output with one highlighted, and leaves the list up long enough to read and keep turning.</summary>
+    private void ShowOutputList(string title, IReadOnlyList<OutputDevice> outputs, int index)
+    {
+        const int rows = HudOverlay.PickerVisibleRows;
+        int top = Math.Clamp(index - rows / 2, 0, Math.Max(0, outputs.Count - rows));
+        _hud.ShowList(title, outputs.Select(d => d.Name).ToList(), index, top, OutputAccent, holdMs: 5_000);
     }
 
     /// <summary>Switches Windows to the highlighted output (a no-op if none is waiting).</summary>
@@ -390,7 +396,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         _outputTimer.Stop();
         if (_outputs is null) return;
-        var device = _outputs[_outputIndex];
+        var outputs = _outputs;
+        var device = outputs[_outputIndex];
         _outputs = null;
         try
         {
@@ -404,7 +411,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         SafePoll(); // give apps on the new device the ChatMix blend right away
         UpdateIndicators();
-        if (announce && _config.ShowHud) _hud.ShowMessage("AUDIO OUTPUT", device.Name, OutputAccent);
+        if (announce) ShowOutputList("AUDIO OUTPUT  ·  switched", outputs, _outputIndex);
     }
 
     // ---- Mode picker (hold a ModePicker button and turn the dial) ------------------------
@@ -519,8 +526,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{position}", AppAccent);
                 break;
             case DialMode.Output:
-                string output = OutputSwitcher.CurrentName() ?? "no output device";
-                _hud.ShowMessage("AUDIO OUTPUT MODE", $"{output}{position}", OutputAccent);
+                IReadOnlyList<OutputDevice> outputs = Array.Empty<OutputDevice>();
+                int current = -1;
+                try { (outputs, current) = OutputSwitcher.List(); }
+                catch (Exception ex) { Log.Write("Listing output devices failed", ex); }
+                if (outputs.Count == 0) _hud.ShowMessage("AUDIO OUTPUT MODE", "No output device found", AlertAccent);
+                else ShowOutputList($"AUDIO OUTPUT MODE{position}", outputs, current);
                 break;
             case DialMode.Mic:
                 _micLevel = _mixer.GetMicLevel();

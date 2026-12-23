@@ -75,7 +75,7 @@ changes the volume through its own software, or is its own sound card, may not s
 | **Mic Volume**    | Changes the default microphone's level                                    | Chat color, pointer follows the level |
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
-| **Audio Output**  | Steps through your speakers, headphones and other outputs in a list on the HUD. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
+| **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
 
 **Audio Output** changes the Windows default output device. If you use a separate *default communications
 device* for voice chat, that one stays as it is; otherwise it moves along. Apps set to a specific output
