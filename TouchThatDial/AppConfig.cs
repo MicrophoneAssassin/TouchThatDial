@@ -61,7 +61,7 @@ public enum ButtonAction
     /// quick tap, the picker stays open instead: turn to pick, then tap again (or press the wheel) to confirm.
     /// </summary>
     ModePicker,
-    /// <summary>Click on / click off: while on, the dial changes the volume of Spotify and browsers (YouTube), whichever is playing (not in Mic, App Volume or Audio Output mode).</summary>
+    /// <summary>Click on / click off: while on, the dial changes the volume of Spotify and browsers (YouTube), whichever is playing, in every mode.</summary>
     ToggleSpotify,
     /// <summary>Pause / resume the hook (works while paused too).</summary>
     TogglePause,

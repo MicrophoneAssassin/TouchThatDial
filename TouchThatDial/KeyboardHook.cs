@@ -340,7 +340,9 @@ internal sealed class KeyboardHook : IDisposable
                 }
                 else if (binding.Action == ButtonAction.ToggleSpotify)
                 {
-                    _spotifyOn = !_spotifyOn;
+                    // Over the open mode picker it always switches on, and takes the dial from the picker.
+                    _spotifyOn = _pickerOpen || !_spotifyOn;
+                    ClosePicker();
                     bool on = _spotifyOn;
                     _ui.Post(_ => SpotifyHoldChanged?.Invoke(on), null);
                 }
@@ -386,9 +388,9 @@ internal sealed class KeyboardHook : IDisposable
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
                 return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
 
-            // Spotify volume switched on: turning changes Spotify's volume, in every mode except Mic, App Volume and
-            // Audio Output (those keep the dial). The wheel press is swallowed meanwhile.
-            if (_spotifyOn && EffectiveMode is not (DialMode.Mic or DialMode.App or DialMode.Output))
+            // Spotify volume switched on: turning changes Spotify's volume, whatever the mode. The wheel press is
+            // swallowed meanwhile.
+            if (_spotifyOn)
             {
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
                 return (IntPtr)1;
