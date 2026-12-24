@@ -224,6 +224,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.OutputPrevious: StepOutput(-1); break;
             case DialAction.FilterOpen: TurnFilter(open: true); break;
             case DialAction.FilterClose: TurnFilter(open: false); break;
+            case DialAction.PanelNext: TurnPanel(forward: true); break;
+            case DialAction.PanelPrevious: TurnPanel(forward: false); break;
         }
     }
 
@@ -278,6 +280,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_config.ShowHud) return;
         if (sent) _hud.ShowNudge("FILTER", open ? "OPEN" : "CLOSE", open, GrooveAccent);
         else _hud.ShowMessage("GROOVEBOX", "Four on the Floor isn't in front", AlertAccent);
+    }
+
+    private void TurnPanel(bool forward)
+    {
+        bool turned = StatsquatchStrip.Turn(forward);
+        if (!_config.ShowHud) return;
+        if (turned) _hud.ShowNudge("PANEL", forward ? "NEXT" : "BACK", forward, AppAccent);
+        else _hud.ShowMessage("STATSQUATCH", "The strip isn't showing a second panel", AlertAccent);
     }
 
     /// <summary>Spotify and browsers (YouTube), while a ToggleSpotify button has them switched on.</summary>
@@ -562,6 +572,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 break;
             case DialMode.GrooveBox:
                 _hud.ShowMessage("GROOVEBOX MODE", $"Dial works the groovebox filter{position}", GrooveAccent);
+                break;
+            case DialMode.Statsquatch:
+                _hud.ShowMessage("STATSQUATCH MODE", $"Dial changes the strip's second panel{position}", AppAccent);
                 break;
             case DialMode.Output:
                 IReadOnlyList<OutputDevice> outputs = Array.Empty<OutputDevice>();
@@ -1043,6 +1056,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             DialMode.Media => "Media Scrub mode",
             DialMode.App => "App Volume mode",
             DialMode.GrooveBox => "GrooveBox mode",
+            DialMode.Statsquatch => "Statsquatch mode",
             DialMode.Output => $"Output: {output.Replace("&", "&&")} — Audio Output mode",
             DialMode.Mic => $"Mic volume: {mic} — Mic Volume mode",
             DialMode.Master => $"Balance: {balance} — Master Volume mode",
@@ -1057,6 +1071,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             DialMode.Media => "Touch That Dial — Media Scrub mode",
             DialMode.App => "Touch That Dial — App Volume mode",
             DialMode.GrooveBox => "Touch That Dial — GrooveBox mode",
+            DialMode.Statsquatch => "Touch That Dial — Statsquatch mode",
             DialMode.Output => $"Touch That Dial — Audio Output mode\n{output}",
             DialMode.Mic => $"Touch That Dial — Mic Volume mode\n{mic}",
             DialMode.Master => $"Touch That Dial — Master Volume mode\n{balance}",
@@ -1072,7 +1087,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             appMode: mode == DialMode.App,
             volumeLevel: mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1,
             outputMode: mode == DialMode.Output,
-            grooveMode: mode == DialMode.GrooveBox);
+            grooveMode: mode == DialMode.GrooveBox,
+            stripMode: mode == DialMode.Statsquatch);
         _tray.Icon = _icon;
         old?.Dispose();
     }

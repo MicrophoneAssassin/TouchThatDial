@@ -23,6 +23,8 @@ public enum DialMode
     Output,
     /// <summary>The low-pass filter in Four on the Floor, a separate groovebox app. Off until ticked in Settings.</summary>
     GrooveBox,
+    /// <summary>The second panel of the Statsquatch strip, a separate app. Off until ticked in Settings.</summary>
+    Statsquatch,
 }
 
 internal static class DialModes
@@ -30,10 +32,10 @@ internal static class DialModes
     public static IReadOnlyList<DialMode> All { get; } = Enum.GetValues<DialMode>();
 
     /// <summary>
-    /// The modes the cycle and the Mode Picker offer when config.json doesn't list any: all but GrooveBox, which is
-    /// only useful with Four on the Floor installed.
+    /// The modes the cycle and the Mode Picker offer when config.json doesn't list any: all but GrooveBox and
+    /// Statsquatch, which are only useful with their own apps installed.
     /// </summary>
-    public static IReadOnlyList<DialMode> Default { get; } = All.Where(m => m != DialMode.GrooveBox).ToList();
+    public static IReadOnlyList<DialMode> Default { get; } = All.Where(m => m is not (DialMode.GrooveBox or DialMode.Statsquatch)).ToList();
 
     /// <summary>The modes a CycleModes / PickerModes setting stands for.</summary>
     public static IReadOnlyList<DialMode> Resolve(List<DialMode>? saved) => saved is { Count: > 0 } ? saved : Default;
@@ -47,6 +49,7 @@ internal static class DialModes
         DialMode.App => "App Volume",
         DialMode.Output => "Audio Output",
         DialMode.GrooveBox => "GrooveBox",
+        DialMode.Statsquatch => "Statsquatch",
         _ => mode.ToString(),
     };
 }
@@ -259,12 +262,12 @@ public sealed class AppConfig
     public int DialShortcutMaxGapMs { get; set; }
 
     /// <summary>
-    /// Modes a CycleMode button steps through, in order. null (the default) = every mode except GrooveBox
+    /// Modes a CycleMode button steps through, in order. null (the default) = every mode except GrooveBox and Statsquatch
     /// (<see cref="DialModes.Default"/>), so modes added in future versions can join the cycle automatically.
     /// </summary>
     public List<DialMode>? CycleModes { get; set; }
 
-    /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode except GrooveBox.</summary>
+    /// <summary>Modes the Mode Picker lists, in order. null (the default) = every mode except GrooveBox and Statsquatch.</summary>
     public List<DialMode>? PickerModes { get; set; }
 
     /// <summary>

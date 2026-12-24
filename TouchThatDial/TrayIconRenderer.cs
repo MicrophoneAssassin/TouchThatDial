@@ -7,7 +7,8 @@ namespace TouchThatDial;
 internal static class TrayIconRenderer
 {
     public static Icon Create(int balance, bool bypassed, bool masterMode, int micLevel = -1, bool mediaMode = false,
-        bool appMode = false, int volumeLevel = -1, bool outputMode = false, bool grooveMode = false)
+        bool appMode = false, int volumeLevel = -1, bool outputMode = false, bool grooveMode = false,
+        bool stripMode = false)
     {
         // Master and App Volume modes: the pointer sweeps with the level, like Mic mode.
         bool levelKnob = (masterMode || appMode) && volumeLevel >= 0;
@@ -27,7 +28,7 @@ internal static class TrayIconRenderer
             Color ringColor = bypassed ? theme.IconRingBypassed
                 : mic ? HudOverlay.TrayChat
                 : mediaMode ? HudOverlay.TrayGame
-                : appMode ? theme.AppAccent
+                : appMode || stripMode ? theme.AppAccent
                 : grooveMode ? theme.GrooveAccent
                 : masterMode ? theme.IconRingMaster
                 : theme.IconRing;
@@ -43,7 +44,7 @@ internal static class TrayIconRenderer
             Color pointer = bypassed ? theme.IconPointerBypassed
                 : mic ? HudOverlay.TrayChat
                 : mediaMode ? HudOverlay.TrayGame
-                : appMode ? theme.AppAccent
+                : appMode || stripMode ? theme.AppAccent
                 : grooveMode ? theme.GrooveAccent
                 : masterMode ? theme.IconPointerMaster
                 : balance < 0 ? HudOverlay.TrayGame
@@ -56,6 +57,13 @@ internal static class TrayIconRenderer
             {
                 // GrooveBox mode: a low-pass curve instead of a pointer, flat and then falling away.
                 if (grooveMode) g.DrawLines(pen, new[] { new PointF(8.5f, 12.5f), new PointF(16.5f, 12.5f), new PointF(22.5f, 21f) });
+                // Statsquatch mode: three bars, like that app's own tray icon.
+                else if (stripMode)
+                {
+                    g.DrawLine(pen, 10f, 21f, 10f, 17f);
+                    g.DrawLine(pen, 16f, 21f, 16f, 10f);
+                    g.DrawLine(pen, 22f, 21f, 22f, 14f);
+                }
                 else foreach (double a in angles)
                     g.DrawLine(pen, cx, cy, cx + (float)(Math.Cos(a) * r), cy + (float)(Math.Sin(a) * r));
             }

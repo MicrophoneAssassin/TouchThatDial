@@ -23,6 +23,8 @@ internal enum DialAction
     OutputPrevious,
     FilterOpen,
     FilterClose,
+    PanelNext,
+    PanelPrevious,
 }
 
 /// <summary>What the hook tells the app while the mode picker (a ModePicker button) is in use.</summary>
@@ -497,6 +499,7 @@ internal sealed class KeyboardHook : IDisposable
                 DialMode.Output => (DialAction.OutputNext, DialAction.OutputPrevious),
                 DialMode.Mic => (DialAction.MicUp, DialAction.MicDown),
                 DialMode.GrooveBox => (DialAction.FilterOpen, DialAction.FilterClose),
+                DialMode.Statsquatch => (DialAction.PanelNext, DialAction.PanelPrevious),
                 _ => null,
             };
             if (turn is (var up, var down))
