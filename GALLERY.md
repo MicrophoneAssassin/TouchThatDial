@@ -17,7 +17,11 @@
 ## Dial modes
 
 <p align="center">
-  <img src="assets/screenshots/modes.png" alt="The HUD for ChatMix, Master Volume, Mic Volume, App Volume and Media Scrub" width="744">
+  <img src="assets/screenshots/modes.png" alt="The HUD for ChatMix, Master Volume, Mic Volume, App Volume, Media Scrub, GrooveBox and Statsquatch" width="744">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/audio-output.png" alt="Audio Output mode: a list of output devices with Headphones highlighted" width="360">
 </p>
 
 <p align="center">
@@ -35,7 +39,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/settings-buttons.png" alt="Settings, Buttons page" width="560">
+  <img src="assets/screenshots/settings-buttons.png" alt="Settings, Buttons page, with the Ulanzi D100H preset" width="560">
 </p>
 
 <p align="center">
