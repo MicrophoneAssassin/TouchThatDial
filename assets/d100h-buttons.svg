@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 800" width="1240" height="800" role="img" aria-label="D100H button map. Top: Back, Play / pause, Next. Left side: Re-center, Copy. Right side: Mode picker, Spotify / YouTube volume. Dial: turn to adjust, press for the next mode.">
+<rect width="1240" height="800" rx="24" fill="#fff"/>
+<g transform="translate(335 74)">
+<g fill="#f1eff4" stroke="#17151c" stroke-width="5" stroke-linejoin="round">
+<rect x="5" y="165" width="40" height="190" rx="8"/><rect x="5" y="378" width="40" height="172" rx="8"/><rect x="525" y="190" width="40" height="165" rx="8"/><rect x="525" y="382" width="40" height="168" rx="8"/>
+<rect x="20" y="5" width="530" height="694" rx="36"/><path d="M20 146H550M197 5V146M373 5V146" fill="none"/>
+<circle cx="285" cy="396" r="150" fill="#fff"/>
+</g>
+<g fill="#17151c" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-weight="700" font-size="32">
+<path d="M130 54v44l-32-22zM90 54h7v44h-7zM256 54v44l32-22zM296 54h8v44h-8zM311 54h8v44h-8zM444 54v44l32-22zM477 54h7v44h-7z"/>
+<g text-anchor="middle"><text x="285" y="387">Turn: adjust</text><text x="285" y="430">Press: mode</text><g font-size="28"><text x="108" y="-20">Back</text><text x="285" y="-20">Play / pause</text><text x="462" y="-20">Next</text></g></g>
+<g text-anchor="end"><text x="-20" y="271">Re-center</text><text x="-20" y="475">Copy</text></g>
+<text x="590" y="283">Mode picker</text><text x="590" y="458">Spotify / YouTube</text><text x="590" y="498">volume</text>
+</g></g></svg>

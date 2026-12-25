@@ -30,6 +30,8 @@ Get the latest exe from [Releases](https://github.com/MicrophoneAssassin/TouchTh
 `TouchThatDial-<version>-win-x64.exe` needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0);
 the `-standalone` exe needs nothing.
 
+Got a Ulanzi D100H? Start with the [D100H quickstart](QUICKSTART.md).
+
 ## First run
 
 The app asks what sends your volume keys:
