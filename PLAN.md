@@ -100,3 +100,36 @@ Design decisions:
 Later ideas (not in scope): OBS scene switching mode, record/stream and mute buttons, a Settings UI group for host/port/password.
 
 Done when: with OBS running (WebSocket server enabled), turning the dial in OBS Volume mode moves the chosen input's fader, the HUD names it, and OBS closed or a wrong password gives a clear HUD message instead of a crash.
+
+## Phase 7: Adobe mode (Photoshop + Lightroom Classic)
+Status: proposed, on hold (no code written; the user is checking which software they have, and the job list is not final)
+
+One `Adobe` dial mode that picks its jobs from the foreground app and types that app's keyboard shortcuts. No Adobe plugin.
+
+| App | Job (first = default) | Turning sends (left / right) |
+|---|---|---|
+| Photoshop | Brush size | `[` / `]` |
+| | Brush hardness | `Shift+[` / `Shift+]` |
+| | Zoom | `Ctrl+-` / `Ctrl+=` |
+| | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
+| Lightroom Classic | Adjust slider | `-` / `=`, with `Shift` on a fast turn |
+| | Choose slider | `,` / `.` |
+| | Browse photos | `Left` / `Right` |
+| | Star rating | `[` / `]` |
+
+Controls:
+- Turn does the current job. A spare side button moves to the next job and the HUD names it; each app remembers its last job.
+- Knob press still cycles to the next dial mode.
+- With any other app in front, type nothing and say so on the HUD.
+
+To confirm before building:
+- Which Lightroom: Classic or the cloud-based one (different shortcuts).
+- The job list. Possible swaps: Photoshop layer up/down, brush opacity, pan; Lightroom zoom, pick/reject flag, masking brush size.
+- The shortcuts are from memory and untested.
+
+Limits and risks:
+- Turning while editing a Photoshop text layer types characters into it.
+- Lightroom slider jobs are for the Develop module; in Library, `-` / `=` resize thumbnails.
+- Injected `Ctrl+Z` and similar must not trigger the app's own `DialOnly` button bindings, which match injected keys.
+
+Later idea: config-driven app profiles (process name, named jobs, left/right keys), with Adobe as presets, so other apps need no new code.
