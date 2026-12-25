@@ -127,7 +127,7 @@ Available actions:
 | Cycle Dial Mode                 | Each press steps to the next mode and wraps around (order set by `CycleModes`) |
 | ChatMix mode / Master Volume mode | Always goes to that mode (handy with two buttons)        |
 | Hold for Master Volume          | Master Volume while held, back to ChatMix on release (like Shift) |
-| Spotify / YouTube (click on / off) | Click once: the dial changes the volume of Spotify and your browser, whichever is playing, or both if both are. Windows has one volume per browser, so this affects every tab, not just YouTube. Works in every mode, and closes the Mode Picker if it's open. Click again to go back, or choose a mode (knob press, Mode Picker or tray menu) |
+| Spotify / YouTube (click on / off) | Click once: the dial changes the volume of Spotify and your browser, whichever is playing, or both if both are. Windows has one volume per browser, so this affects every tab, not just YouTube. Works in every mode, and closes the Mode Picker if it's open. Click again to go back, or choose a mode (knob press, Mode Picker or tray menu). The D100H preset assigns **Ctrl+Z** (its lower-right side button) to this |
 | Mode Picker (hold + turn)       | Hold the button and turn the dial to choose a mode, release to apply. If the button only sends a quick tap (the D100H's buttons may), the picker stays open instead: turn to choose, then tap the button again (or press the knob) to apply. It also applies itself after 5 idle seconds. The D100H preset assigns **Ctrl+Y** (its Redo button) to this |
 | Pause / Bypass Hook             | Same as Ctrl+Alt+M; works even while paused                |
 | Reset to Center                 | ChatMix balance back to 100% / 100%. The D100H preset assigns **Ctrl+V** (its top-left side button) to this |
@@ -136,7 +136,7 @@ Available actions:
 ### Ulanzi D100H
 
 **Dial Buttons → Use Ulanzi D100H Preset** (or **Settings… → Buttons → Use D100H Preset**) assigns Ctrl+Y →
-Mode Picker and Ctrl+V → Reset to Center, and removes any other assignments and combos. It also turns on
+Mode Picker, Ctrl+V → Reset to Center and Ctrl+Z → Spotify / YouTube, and removes any other assignments and combos. It also turns on
 `DialShortcutMaxGapMs`: the side buttons send Ctrl+C / V / Y / Z just like a keyboard does, only faster, and that's
 how the app tells them apart. It's off by default because a macro key on another device can be just as fast.
 
@@ -210,9 +210,10 @@ trailing commas are allowed.
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
   "GameProcess": null,             // null = "All Other Apps (Auto)", or e.g. "cs2"
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
-  "ButtonBindings": [              // empty by default; these two are the D100H preset. Use Dial Buttons → Assign…, or edit by hand
+  "ButtonBindings": [              // empty by default; these three are the D100H preset. Use Dial Buttons → Assign…, or edit by hand
     { "Key": "Ctrl+Y", "Action": "ModePicker", "DialOnly": true },
-    { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }  // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ToggleSpotify | ModePicker | TogglePause | ResetBalance
+    { "Key": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true },
+    { "Key": "Ctrl+Z", "Action": "ToggleSpotify", "DialOnly": true } // CycleMode | ChatMixMode | MasterMode | HoldForMaster | ToggleSpotify | ModePicker | TogglePause | ResetBalance
   ],
   "ChordBindings": [              // two-button combos, e.g. { "KeyA": "Ctrl+C", "KeyB": "Ctrl+V", "Action": "ResetBalance", "DialOnly": true }
   ],

@@ -742,7 +742,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_hook.Mode != DialMode.ChatMix) SetMode(DialMode.ChatMix, announce: true);
     }
 
-    /// <summary>Assigns the D100H's side buttons (Ctrl+Y = Mode Picker, Ctrl+V = Reset), replacing everything else.</summary>
+    /// <summary>Assigns the D100H's side buttons (Ctrl+Y = Mode Picker, Ctrl+V = Reset, Ctrl+Z = Spotify / YouTube), replacing everything else.</summary>
     private void ApplyD100HPreset()
     {
         UpdateConfigOnDisk(config => config.ApplyD100HPreset());

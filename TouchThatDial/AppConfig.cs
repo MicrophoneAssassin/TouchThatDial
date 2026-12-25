@@ -224,6 +224,8 @@ public sealed class AppConfig
         new ButtonBinding { Key = "Ctrl+Y", Action = ButtonAction.ModePicker, DialOnly = true },
         // The D100H's top-left side button (Ctrl+V): ChatMix balance back to center.
         new ButtonBinding { Key = "Ctrl+V", Action = ButtonAction.ResetBalance, DialOnly = true },
+        // The D100H's lower-right side button (Ctrl+Z): Spotify / YouTube volume on and off.
+        new ButtonBinding { Key = "Ctrl+Z", Action = ButtonAction.ToggleSpotify, DialOnly = true },
     };
 
     /// <summary>Key that switches modes for keyboard volume keys (first-run "Volume keys on a keyboard").</summary>
