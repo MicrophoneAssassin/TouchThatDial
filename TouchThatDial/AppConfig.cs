@@ -280,7 +280,8 @@ public sealed class AppConfig
 
     /// <summary>
     /// Go back to Master Volume (and switch Spotify / YouTube off) once the dial has been left alone this many
-    /// seconds (0-86400). 0 (the default) = stay in whatever mode was chosen.
+    /// seconds (0-86400). 0 (the default) = stay in whatever mode was chosen. GrooveBox mode never counts as left alone
+    /// while Four on the Floor is in front.
     /// </summary>
     public int MasterAfterIdleSeconds { get; set; }
 

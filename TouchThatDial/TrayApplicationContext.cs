@@ -581,7 +581,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void ReturnToMasterIfIdle()
     {
         int seconds = _config.MasterAfterIdleSeconds;
-        if (_shutDown || _bypassed || seconds == 0 || Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
+        if (_shutDown || _bypassed || seconds == 0) return;
+        // Playing the groovebox with the mouse, keys or pads isn't leaving the dial. The idle time starts once another
+        // window is in front.
+        if (_hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.Touch();
+        if (Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
         if (_hook.Mode == DialMode.Master && !_hook.SpotifyOn) return;
         // Something is still waiting on the dial.
         if (_pickerActive || _outputs is not null || _hook.HoldingMaster || _hook.IsLearning || _hook.Measuring) return;

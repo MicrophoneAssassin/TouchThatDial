@@ -192,7 +192,7 @@ from Start.
   Retro LCD, Terminal, Frosted Glass), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
-  back to Master Volume after being left idle;
+  back to Master Volume after being left idle (never from GrooveBox mode while Four on the Floor is in front);
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - make Discord's message sounds softer while another app is in front (below);
