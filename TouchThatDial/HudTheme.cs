@@ -422,7 +422,7 @@ internal sealed record HudTheme
         PanelFill = Color.FromArgb(240, 42, 41, 41),
         PanelFill2 = Color.FromArgb(240, 17, 17, 18),
         PanelBorder = Color.FromArgb(255, 10, 9, 9),
-        WoodTrim = Color.FromArgb(255, 112, 70, 42),
+        WoodTrim = Color.FromArgb(255, 92, 56, 33),
         Track = Color.FromArgb(55, 255, 244, 228),
         TrackWidth = 5f,
         Tick = Color.FromArgb(150, 255, 244, 228),
