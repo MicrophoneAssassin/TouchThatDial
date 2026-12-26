@@ -271,6 +271,7 @@ internal sealed class HudOverlay : Form
                 theme.GradientAcross ? LinearGradientMode.Horizontal : LinearGradientMode.Vertical)
             : new SolidBrush(theme.PanelFill);
         g.FillPath(fill, path);
+        if (theme.WoodTrim is Color wood) DrawWoodTrim(g, s, size, path, wood);
 
         if (theme.BorderGlow is Color glow)
         {
@@ -282,6 +283,58 @@ internal sealed class HudOverlay : Form
         }
         using var border = new Pen(theme.PanelBorder, Math.Max(1f, theme.BorderWidth * s));
         g.DrawPath(border, path);
+    }
+
+    /// <summary>A wooden cheek at each end of the panel, grain running top to bottom, with a seam against the faceplate.</summary>
+    private static void DrawWoodTrim(Graphics g, float s, Size size, GraphicsPath panel, Color wood)
+    {
+        var bounds = panel.GetBounds();
+        int width = Math.Max(3, (int)Math.Round(16 * s));
+        int leftEdge = (int)Math.Round(bounds.Left) + width;
+        int rightEdge = (int)Math.Round(bounds.Right) - width;
+
+        // Drawn on its own bitmap and used as a brush: clipping to the panel would leave jagged corners.
+        using var cheeks = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+        using (var cg = Graphics.FromImage(cheeks))
+        {
+            cg.SmoothingMode = SmoothingMode.AntiAlias;
+            DrawCheek(cg, s, new Rectangle(0, 0, leftEdge, size.Height), seamX: leftEdge, seed: 1, wood);
+            DrawCheek(cg, s, new Rectangle(rightEdge, 0, size.Width - rightEdge, size.Height), seamX: rightEdge, seed: 2, wood);
+        }
+        using var brush = new TextureBrush(cheeks, WrapMode.Clamp);
+        g.FillPath(brush, panel);
+    }
+
+    private static void DrawCheek(Graphics g, float s, Rectangle area, int seamX, int seed, Color wood)
+    {
+        g.SetClip(area);
+        using (var fill = new LinearGradientBrush(new Rectangle(area.X, area.Y - 1, area.Width, area.Height + 2),
+                   Ui.Lighten(wood, 0.10f), Ui.Darken(wood, 0.22f), LinearGradientMode.Vertical))
+            g.FillRectangle(fill, area);
+
+        // A fixed seed, so the grain stays put while the HUD redraws on every detent.
+        var random = new Random(seed);
+        float step = Math.Max(4f, 6 * s);
+        var points = new PointF[(int)(area.Height / step) + 3];
+        for (float x = area.Left; x < area.Right; x += (1.2f + 1.8f * random.NextSingle()) * s)
+        {
+            // Neighbouring lines share a slow wave, so they bend together the way real grain does.
+            float drift = (0.6f + 0.8f * random.NextSingle()) * s;
+            for (int i = 0; i < points.Length; i++)
+            {
+                float y = i * step / s;
+                points[i] = new PointF(x + 1.8f * s * MathF.Sin(y / 27f + seed * 2f) + drift * MathF.Sin(y / 11f + seed), i * step);
+            }
+            bool dark = random.NextSingle() < 0.7f;
+            var color = dark ? Ui.Darken(wood, 0.65f) : Ui.Lighten(wood, 0.35f);
+            using var pen = new Pen(Color.FromArgb(dark ? random.Next(70, 170) : random.Next(35, 80), color),
+                (0.5f + 0.6f * random.NextSingle()) * s);
+            g.DrawCurve(pen, points);
+        }
+
+        using var seam = new Pen(Color.FromArgb(200, 0, 0, 0), Math.Max(2f, 2.5f * s));
+        g.DrawLine(seam, seamX, area.Top, seamX, area.Bottom);
+        g.ResetClip();
     }
 
     /// <summary>CRT-style lines over everything drawn so far, kept inside the panel.</summary>

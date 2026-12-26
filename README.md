@@ -189,7 +189,7 @@ from Start.
 **Settings…** in the tray menu opens a window (with a live preview of the HUD) where you can:
 
 - pick a theme for the HUD and tray icon (Dark, Light, High Contrast, Neon, Synthwave,
-  Retro LCD, Terminal, Frosted Glass), a HUD shape and font, and how see-through the HUD panel is (opacity,
+  Retro LCD, Terminal, Frosted Glass, Walnut), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
   back to Master Volume after being left idle (never from GrooveBox mode while Four on the Floor is in front);
@@ -211,7 +211,7 @@ trailing commas are allowed.
   "DetentsToFull": null,           // detents from center to 100% (1-200); set by Settings… → Measure
   "GameColor": "#00A5A8",          // ChatMix Game color (HUD and tray icon)
   "ChatColor": "#7B2FBE",          // ChatMix Chat color
-  "Theme": "Dark",                 // Dark | Light | High Contrast | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass
+  "Theme": "Dark",                 // Dark | Light | High Contrast | Neon | Synthwave | Retro LCD | Terminal | Frosted Glass | Walnut
   "Shape": "Theme",                // HUD outline: Theme | Pill | Rounded | Square | Cut
   "Font": "Theme",                 // HUD font: Theme, or a name from Settings → HUD font (e.g. "VT323", "Poppins")
   "HudOpacity": 90,                // HUD panel opacity in percent (20-100)

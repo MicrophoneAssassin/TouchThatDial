@@ -83,6 +83,8 @@ internal sealed record HudTheme
     public Color? BorderGlow { get; init; }
     /// <summary>Soft drop shadow under the panel.</summary>
     public Color? Shadow { get; init; }
+    /// <summary>Wooden end cheeks in this base color, with grain, like the sides of an old hi-fi receiver.</summary>
+    public Color? WoodTrim { get; init; }
     /// <summary>Horizontal CRT lines over the whole panel.</summary>
     public Color? Scanlines { get; init; }
     /// <summary>Two offset copies behind the numbers and titles (chromatic "glitch").</summary>
@@ -409,9 +411,44 @@ internal sealed record HudTheme
         IconPointerBypassed = Color.FromArgb(255, 170, 170, 170),
     };
 
+    private static readonly Color Aluminum = Color.FromArgb(255, 226, 221, 212);
+    private static readonly Color Sage = Color.FromArgb(255, 150, 200, 140);
+
+    /// <summary>Black metal faceplate between walnut end cheeks, with warm brass and cool steel accents.</summary>
+    public static HudTheme Walnut { get; } = new()
+    {
+        Name = "Walnut",
+        Shape = HudShape.Rounded,
+        PanelFill = Color.FromArgb(240, 42, 41, 41),
+        PanelFill2 = Color.FromArgb(240, 17, 17, 18),
+        PanelBorder = Color.FromArgb(255, 10, 9, 9),
+        WoodTrim = Color.FromArgb(255, 112, 70, 42),
+        Track = Color.FromArgb(55, 255, 244, 228),
+        TrackWidth = 5f,
+        Tick = Color.FromArgb(150, 255, 244, 228),
+        Thumb = Aluminum,
+        ValueText = Color.FromArgb(255, 245, 239, 230),
+        DetailText = Color.FromArgb(225, 245, 239, 230),
+        Neutral = Color.FromArgb(255, 245, 239, 230),
+        MasterAccent = Sage,
+        AppAccent = Color.FromArgb(255, 238, 138, 92),
+        GrooveAccent = Color.FromArgb(255, 170, 170, 245),
+        AlertAccent = Color.FromArgb(255, 245, 110, 100),
+        ActiveAccent = Sage,
+        DefaultGame = Color.FromArgb(255, 230, 172, 88),  // #E6AC58
+        DefaultChat = Color.FromArgb(255, 136, 186, 212), // #88BAD4
+        IconFill = Color.FromArgb(255, 26, 25, 25),
+        IconRing = Color.FromArgb(255, 176, 116, 72),
+        IconRingMaster = Sage,
+        IconRingBypassed = Color.FromArgb(255, 120, 116, 112),
+        IconPointer = Aluminum,
+        IconPointerMaster = Sage,
+        IconPointerBypassed = Color.FromArgb(255, 120, 116, 112),
+    };
+
     public static IReadOnlyList<HudTheme> All { get; } = new[]
     {
-        Dark, Light, HighContrast, Neon, Synthwave, RetroLcd, Terminal, FrostedGlass,
+        Dark, Light, HighContrast, Neon, Synthwave, RetroLcd, Terminal, FrostedGlass, Walnut,
     };
 
     /// <summary>The theme with this name (case and spaces ignored), or Dark.</summary>
