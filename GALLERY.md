@@ -5,7 +5,7 @@
 ## HUD themes
 
 <p align="center">
-  <img src="assets/screenshots/themes.png" alt="The eight HUD themes: Dark, Light, High Contrast, Neon, Synthwave, Retro LCD, Terminal and Frosted Glass" width="744">
+  <img src="assets/screenshots/themes.png" alt="The nine HUD themes: Dark, Light, High Contrast, Neon, Synthwave, Retro LCD, Terminal, Frosted Glass and Walnut" width="744">
 </p>
 
 ## HUD fonts
