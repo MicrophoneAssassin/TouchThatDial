@@ -3,7 +3,7 @@ namespace TouchThatDial;
 /// <summary>
 /// Works the squelch pad in Four on the Floor, a separate groovebox app, one axis at a time. It reads "+" and "-"
 /// (filter, across the pad) and "'" and ";" (squelch, up the pad) as typed characters and moves 5% for each. The
-/// dial's top buttons (media keys) switch the axis and change its pattern ("," and ".").
+/// knob press and the dial's top middle button switch the axis; the outer top buttons change its pattern ("," and ".").
 /// </summary>
 internal static class GrooveBox
 {

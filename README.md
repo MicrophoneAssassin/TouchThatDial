@@ -54,7 +54,7 @@ changes the volume through its own software, or is its own sound card, may not s
 | Input                         | Action                                                       |
 |-------------------------------|--------------------------------------------------------------|
 | Turn the dial                 | Whatever the current mode does (see **Dial modes** below)    |
-| Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress` |
+| Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress`. In GrooveBox mode, with Four on the Floor in front, switch between filter and squelch |
 | Dial buttons (once assigned)  | Cycle modes, open the Mode Picker, jump to a mode, hold for master, or pause |
 
 ### Keyboard
@@ -82,7 +82,7 @@ changes the volume through its own software, or is its own sound card, may not s
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
 | **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
-| **GrooveBox**     | Works the squelch pad in Four on the Floor, a separate groovebox app: right opens the filter, left closes it, 5% per detent. The top middle button switches the dial between filter and squelch. Off by default (below) | Blue, a low-pass curve instead of a pointer |
+| **GrooveBox**     | Works the squelch pad in Four on the Floor, a separate groovebox app: right opens the filter, left closes it, 5% per detent. Pressing the knob or the top middle button switches the dial between filter and squelch. Off by default (below) | Blue, a low-pass curve instead of a pointer |
 | **Statsquatch**   | Steps the second panel of the Statsquatch strip, a separate app, through its screens: right for the next, left for the previous. Off by default (below) | App color, three bars instead of a pointer |
 
 **Audio Output** changes the Windows default output device. If you use a separate *default communications
@@ -97,6 +97,9 @@ In this mode, with Four on the Floor in front, the D100H's three top buttons wor
 between filter and squelch, and next pattern. So do the media keys on a keyboard. Otherwise they all stay normal media keys. A top button you've
 assigned to something else keeps that job.
 
+Pressing the knob there also switches between filter and squelch instead of cycling modes. To leave the mode, use the Mode
+Picker or the tray menu, or press the knob with another window in front. If you left Mute to Windows, the knob press still mutes.
+
 **Statsquatch** works whichever window is in front. The HUD says so if the strip is closed, hidden behind a full-screen
 window, or too narrow for a second panel. Like GrooveBox, the knob press and the Mode Picker leave it out until you
 tick it in **Settings… → Dial modes**.
@@ -109,7 +112,7 @@ tick it in **Settings… → Dial modes**.
 - **Anything else**, e.g. Spotify: seeks through the Windows media session (the one the volume
   flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.
 
-By default, pressing the knob always cycles to the next mode, so it can always get you back to ChatMix. Which
+By default, pressing the knob cycles to the next mode, so it can get you back to ChatMix (GrooveBox is the exception, above). Which
 modes the knob press and **Cycle Dial Mode** buttons step through, and which ones the Mode Picker lists, is set
 in **Settings… → Dial modes**; **Dial Mode** in the tray menu always lists every mode. To reset the balance to
 center, use **Reset to Center** in the tray menu or assign the **Reset to Center** action to a dial

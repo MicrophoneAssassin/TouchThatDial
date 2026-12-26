@@ -470,12 +470,15 @@ internal sealed class KeyboardHook : IDisposable
 
         // GrooveBox mode: the media keys (the dial's top buttons) work the groovebox while it's in front. A keyboard's do
         // too: many keyboards' media keys also arrive as injected, so the flag can't tell them apart. Buttons assigned to
-        // something else were handled above.
+        // something else were handled above. The knob press switches the axis, unless the picker needs it to confirm or
+        // Mute is left to Windows; in any other window it still cycles modes, so it can always get out of this one.
         if (!Bypassed && keyDown && !_spotifyOn && EffectiveMode == DialMode.GrooveBox
+            && (vk != VK_VOLUME_MUTE || (!_pickerOpen && WheelPress != WheelPressAction.PassThrough))
             && GrooveButton(vk) is { } groove && GrooveBox.InFront)
         {
             Touch();
-            if (_swallowedDown.Add(vk)) Raise(groove); // not an auto-repeat
+            // Every knob press counts, as when it cycles modes: waiting for its release left later presses ignored.
+            if (vk == VK_VOLUME_MUTE || _swallowedDown.Add(vk)) Raise(groove); // not an auto-repeat
             return (IntPtr)1;
         }
 
@@ -568,7 +571,7 @@ internal sealed class KeyboardHook : IDisposable
     private static DialAction? GrooveButton(int vk) => (Keys)vk switch
     {
         Keys.MediaPreviousTrack => DialAction.PatternPrevious,
-        Keys.MediaPlayPause => DialAction.GrooveSwitchAxis,
+        Keys.MediaPlayPause or Keys.VolumeMute => DialAction.GrooveSwitchAxis,
         Keys.MediaNextTrack => DialAction.PatternNext,
         _ => null,
     };
