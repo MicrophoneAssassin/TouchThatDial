@@ -21,8 +21,11 @@ internal enum DialAction
     SpotifyDown,
     OutputNext,
     OutputPrevious,
-    FilterOpen,
-    FilterClose,
+    GrooveUp,
+    GrooveDown,
+    PatternNext,
+    PatternPrevious,
+    GrooveSwitchAxis,
     PanelNext,
     PanelPrevious,
 }
@@ -267,6 +270,19 @@ internal sealed class KeyboardHook : IDisposable
         ready.Wait();
     }
 
+    /// <summary>
+    /// Puts this hook ahead of the ones other apps have installed since: Windows calls the newest first, and a player
+    /// can take the media keys with a hook of its own. Keeps all state, unlike <see cref="Reinstall"/>.
+    /// </summary>
+    public void MoveToFront() => _hookContext?.Send(_ =>
+    {
+        if (_hook == IntPtr.Zero) return;
+        IntPtr newest = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+        if (newest == IntPtr.Zero) return; // keep the one we have
+        UnhookWindowsHookEx(_hook);
+        _hook = newest;
+    }, null);
+
     /// <summary>Windows can silently drop a slow LL hook (e.g. after sleep); re-installing is cheap.</summary>
     public void Reinstall()
     {
@@ -452,6 +468,17 @@ internal sealed class KeyboardHook : IDisposable
             return (IntPtr)1;
         }
 
+        // GrooveBox mode: the media keys (the dial's top buttons) work the groovebox while it's in front. A keyboard's do
+        // too: many keyboards' media keys also arrive as injected, so the flag can't tell them apart. Buttons assigned to
+        // something else were handled above.
+        if (!Bypassed && keyDown && !_spotifyOn && EffectiveMode == DialMode.GrooveBox
+            && GrooveButton(vk) is { } groove && GrooveBox.InFront)
+        {
+            Touch();
+            if (_swallowedDown.Add(vk)) Raise(groove); // not an auto-repeat
+            return (IntPtr)1;
+        }
+
         // The dial itself
         if (!Bypassed && KeySpec.IsVolumeKey(vk))
         {
@@ -498,7 +525,7 @@ internal sealed class KeyboardHook : IDisposable
                 DialMode.App => (DialAction.AppUp, DialAction.AppDown),
                 DialMode.Output => (DialAction.OutputNext, DialAction.OutputPrevious),
                 DialMode.Mic => (DialAction.MicUp, DialAction.MicDown),
-                DialMode.GrooveBox => (DialAction.FilterOpen, DialAction.FilterClose),
+                DialMode.GrooveBox => (DialAction.GrooveUp, DialAction.GrooveDown),
                 DialMode.Statsquatch => (DialAction.PanelNext, DialAction.PanelPrevious),
                 _ => null,
             };
@@ -537,6 +564,14 @@ internal sealed class KeyboardHook : IDisposable
 
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
+
+    private static DialAction? GrooveButton(int vk) => (Keys)vk switch
+    {
+        Keys.MediaPreviousTrack => DialAction.PatternPrevious,
+        Keys.MediaPlayPause => DialAction.GrooveSwitchAxis,
+        Keys.MediaNextTrack => DialAction.PatternNext,
+        _ => null,
+    };
 
     private bool CompletesChord(int chordIndex, bool sideA, uint time) =>
         _chordIndex == chordIndex && _chordSideA != sideA && unchecked(time - _chordTime) <= ChordWindowMs;

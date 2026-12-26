@@ -54,6 +54,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _mixer.MasterVolumeChanged += OnMasterVolumeChanged;
         _foreground = new ForegroundWatcher();
         _foreground.Changed += OnForegroundChanged;
+        _foreground.Changed += ClaimMediaKeys;
 
         _hook = new KeyboardHook();
         _hook.ActionRequested += OnDialAction;
@@ -225,8 +226,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.SpotifyDown: TurnMediaApps(-step); break;
             case DialAction.OutputNext: StepOutput(1); break;
             case DialAction.OutputPrevious: StepOutput(-1); break;
-            case DialAction.FilterOpen: TurnFilter(open: true); break;
-            case DialAction.FilterClose: TurnFilter(open: false); break;
+            case DialAction.GrooveUp: TurnPad(up: true); break;
+            case DialAction.GrooveDown: TurnPad(up: false); break;
+            case DialAction.PatternNext: ChangePattern(next: true); break;
+            case DialAction.PatternPrevious: ChangePattern(next: false); break;
+            case DialAction.GrooveSwitchAxis: SwitchGrooveAxis(); break;
             case DialAction.PanelNext: TurnPanel(forward: true); break;
             case DialAction.PanelPrevious: TurnPanel(forward: false); break;
         }
@@ -277,13 +281,33 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else _hud.ShowLevel("APP VOLUME", app.App, app.Level, AppAccent);
     }
 
-    private void TurnFilter(bool open)
+    private void TurnPad(bool up)
     {
-        bool sent = GrooveBox.TurnFilter(open);
+        bool sent = GrooveBox.TurnPad(up);
         if (!_config.ShowHud) return;
-        if (sent) _hud.ShowNudge("FILTER", open ? "OPEN" : "CLOSE", open, GrooveAccent);
-        else _hud.ShowMessage("GROOVEBOX", "Four on the Floor isn't in front", AlertAccent);
+        if (sent && GrooveBox.OnSquelch) _hud.ShowNudge("SQUELCH", up ? "MORE" : "LESS", up, GrooveAccent);
+        else if (sent) _hud.ShowNudge("FILTER", up ? "OPEN" : "CLOSE", up, GrooveAccent);
+        else ShowGrooveNotInFront();
     }
+
+    private void ChangePattern(bool next)
+    {
+        bool sent = GrooveBox.ChangePattern(next);
+        if (!_config.ShowHud) return;
+        if (sent) _hud.ShowNudge("PATTERN", next ? "NEXT" : "BACK", next, GrooveAccent);
+        else ShowGrooveNotInFront();
+    }
+
+    private void SwitchGrooveAxis()
+    {
+        bool switched = GrooveBox.SwitchAxis();
+        if (!_config.ShowHud) return;
+        if (switched) _hud.ShowMessage("GROOVEBOX", GrooveBox.OnSquelch ? "Dial works the squelch" : "Dial works the filter", GrooveAccent);
+        else ShowGrooveNotInFront();
+    }
+
+    private void ShowGrooveNotInFront() =>
+        _hud.ShowMessage("GROOVEBOX", "Four on the Floor isn't in front", AlertAccent);
 
     private void TurnPanel(bool forward)
     {
@@ -539,8 +563,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.Touch(); // so a mode just chosen gets the full idle time
         _hook.SpotifyOff(); // choosing a mode takes the dial back from Spotify / YouTube
         _hook.Mode = mode;
+        ClaimMediaKeys();
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
+    }
+
+    /// <summary>GrooveBox mode with the groovebox in front: get the media keys before a music player does.</summary>
+    private void ClaimMediaKeys()
+    {
+        if (!_shutDown && _hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.MoveToFront();
     }
 
     /// <summary>
@@ -574,7 +605,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 _hud.ShowMessage("APP VOLUME MODE", $"Dial controls the foreground app's volume{position}", AppAccent);
                 break;
             case DialMode.GrooveBox:
-                _hud.ShowMessage("GROOVEBOX MODE", $"Dial works the groovebox filter{position}", GrooveAccent);
+                _hud.ShowMessage("GROOVEBOX MODE", $"Dial works the groovebox {(GrooveBox.OnSquelch ? "squelch" : "filter")}{position}", GrooveAccent);
                 break;
             case DialMode.Statsquatch:
                 _hud.ShowMessage("STATSQUATCH MODE", $"Dial changes the strip's second panel{position}", AppAccent);

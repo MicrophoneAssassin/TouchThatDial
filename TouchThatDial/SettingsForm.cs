@@ -426,7 +426,7 @@ internal sealed class SettingsForm : Form
         DialMode.Media => "Seeks back and forward in the current player.",
         DialMode.App => "Changes only the volume of the app in front.",
         DialMode.Output => "Switches Windows between your speakers, headphones and other outputs.",
-        DialMode.GrooveBox => "Works the filter in Four on the Floor while it's in front. Off unless you tick it.",
+        DialMode.GrooveBox => "Works the squelch pad and patterns in Four on the Floor while it's in front. Off unless you tick it.",
         DialMode.Statsquatch => "Steps panel 2 of the Statsquatch strip through its screens. Off unless you tick it.",
         _ => "",
     };

@@ -82,16 +82,20 @@ changes the volume through its own software, or is its own sound card, may not s
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
 | **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
-| **GrooveBox**     | Works the low-pass filter in Four on the Floor, a separate groovebox app: right opens it, left closes it, 5% per detent. Off by default (below) | Blue, a low-pass curve instead of a pointer |
+| **GrooveBox**     | Works the squelch pad in Four on the Floor, a separate groovebox app: right opens the filter, left closes it, 5% per detent. The top middle button switches the dial between filter and squelch. Off by default (below) | Blue, a low-pass curve instead of a pointer |
 | **Statsquatch**   | Steps the second panel of the Statsquatch strip, a separate app, through its screens: right for the next, left for the previous. Off by default (below) | App color, three bars instead of a pointer |
 
 **Audio Output** changes the Windows default output device. If you use a separate *default communications
 device* for voice chat, that one stays as it is; otherwise it moves along. Apps set to a specific output
 in their own settings or in Windows' Volume Mixer don't move.
 
-**GrooveBox** types `+` or `-` into Four on the Floor, and only while that is the window in front. Otherwise it
+**GrooveBox** types `+` or `-` (filter), or `'` or `;` (squelch), into Four on the Floor, and only while that is the window in front. Otherwise it
 types nothing and the HUD says so. The knob press and the Mode Picker leave this mode out until you tick it in
 **Settings… → Dial modes**; **Dial Mode** in the tray menu always has it.
+
+In this mode, with Four on the Floor in front, the D100H's three top buttons work it too: previous pattern, switch
+between filter and squelch, and next pattern. So do the media keys on a keyboard. Otherwise they all stay normal media keys. A top button you've
+assigned to something else keeps that job.
 
 **Statsquatch** works whichever window is in front. The HUD says so if the strip is closed, hidden behind a full-screen
 window, or too narrow for a second panel. Like GrooveBox, the knob press and the Mode Picker leave it out until you
