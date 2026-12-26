@@ -205,6 +205,12 @@ public sealed class AppConfig
         "explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg",
     };
 
+    /// <summary>
+    /// Volume of Discord's message sounds while another app is in front, in percent of their usual level (0-100).
+    /// Voice chat isn't affected. 100 (the default) = leave them alone.
+    /// </summary>
+    public int DiscordBackgroundVolume { get; set; } = 100;
+
     /// <summary>Single process to treat as Game. Empty / null = "All Other Apps (Auto)".</summary>
     public string? GameProcess { get; set; }
 
@@ -332,6 +338,7 @@ public sealed class AppConfig
         {
             if (b.Action == ButtonAction.ToggleMode) b.Action = ButtonAction.CycleMode;
         }
+        DiscordBackgroundVolume = Math.Clamp(DiscordBackgroundVolume, 0, 100);
         MasterAfterIdleSeconds = Math.Clamp(MasterAfterIdleSeconds, 0, 86_400);
         ChordWindowMs = Math.Clamp(ChordWindowMs, 50, 2_000);
         DialShortcutMaxGapMs = Math.Clamp(DialShortcutMaxGapMs, 0, 200);

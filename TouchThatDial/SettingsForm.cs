@@ -9,7 +9,7 @@ namespace TouchThatDial;
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
     WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme,
-    int IdleSeconds, string HudFont);
+    int IdleSeconds, string HudFont, int DiscordBackgroundVolume);
 
 /// <summary>
 /// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, font, colors, live preview),
@@ -68,6 +68,9 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox _wheelPress;
     private readonly ComboBox _idle;
     private readonly List<int> _idleChoices; // seconds, matching _idle's items
+
+    private readonly ComboBox _discord;
+    private readonly List<int> _discordChoices; // percent, matching _discord's items
 
     private readonly NumericUpDown _detents;
     private readonly Label _perDetent;
@@ -307,6 +310,19 @@ internal sealed class SettingsForm : Form
             Row(_measureButton, _cancelMeasureButton),
             _measureStatus);
 
+        // ---- Discord ---------------------------------------------------------------------
+        _discord = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Anchor = AnchorStyles.Left, AccessibleName = "Discord message sounds",
+        };
+        // A level hand-set in config.json is listed too, so saving doesn't change it.
+        _discordChoices = new[] { 100, 75, 50, 30, 15, 0, config.DiscordBackgroundVolume }.Distinct().OrderDescending().ToList();
+        foreach (int percent in _discordChoices) _discord.Items.Add(DescribeDiscord(percent));
+        _discord.SelectedIndex = _discordChoices.IndexOf(config.DiscordBackgroundVolume);
+        AddPage("Discord", "Make Discord's message sounds softer while you're in another app.",
+            Row(Caption("Message sounds in the background"), _discord),
+            Hint("They go back to normal when you switch to Discord. Its other sounds, like the incoming call ring, get softer too. Voice chat doesn't."));
+
         // ---- Buttons ---------------------------------------------------------------------
         var saveButton = new ModernButton { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 0), Primary = true };
         saveButton.Click += (_, _) => SaveAndClose();
@@ -423,6 +439,13 @@ internal sealed class SettingsForm : Form
         WheelPressAction.ResetBalance => "Resets ChatMix to center",
         WheelPressAction.PassThrough => "Mutes Windows as usual",
         _ => press.ToString(),
+    };
+
+    private static string DescribeDiscord(int percent) => percent switch
+    {
+        100 => "Normal volume",
+        0 => "Silent",
+        _ => $"{percent}% volume",
     };
 
     private static string DescribeIdle(int seconds) => seconds switch
@@ -663,7 +686,8 @@ internal sealed class SettingsForm : Form
         StopLearning("");
         _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenModes(_modeBoxes, _savedCycle), ChosenModes(_pickerBoxes, _savedPicker), _buttons, _chords, _opacity.Value,
             WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex),
-            _idleChoices[Math.Max(0, _idle.SelectedIndex)], _font));
+            _idleChoices[Math.Max(0, _idle.SelectedIndex)], _font,
+            _discordChoices[Math.Max(0, _discord.SelectedIndex)]));
         Close();
     }
 

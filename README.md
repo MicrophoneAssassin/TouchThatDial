@@ -188,6 +188,7 @@ from Start.
   back to Master Volume after being left idle;
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
+- make Discord's message sounds softer while another app is in front (below);
 - set how far the dial turns to reach 100% Game or 100% Chat. Type the number of detents, or click
   **Measure with the Dial** and turn the dial across the range you want; press the knob or click
   **Done** to stop counting. The dial changes no volume while measuring.
@@ -210,6 +211,7 @@ trailing commas are allowed.
   "InvertDirection": false,        // swap which way is Game / Chat
   "ChatProcesses": ["Discord", "DiscordPTB", "DiscordCanary", "ms-teams", "Teams", "Zoom", "Slack", "Mumble", "TeamSpeak", "ts3client_win64"],
   "IgnoreProcesses": ["explorer", "svchost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SystemSettings", "audiodg"],
+  "DiscordBackgroundVolume": 100,  // volume of Discord's message sounds while another app is in front, in percent (0-100); 100 = leave them alone
   "GameProcess": null,             // null = "All Other Apps (Auto)", or e.g. "cs2"
   "BypassHotkey": "Ctrl+Alt+M",    // "" to disable
   "ButtonBindings": [              // empty by default; these three are the D100H preset. Use Dial Buttons → Assign…, or edit by hand
@@ -240,6 +242,13 @@ trailing commas are allowed.
 
 The app writes the current balance to `state.json` in the same folder, so it never overwrites your
 edits to `config.json`. Errors are logged to `log.txt` in the same folder.
+
+### Softer Discord sounds
+
+**Settings… → Discord** turns Discord's message sounds down while you're in another app, and back up when you switch
+to Discord. The level you pick is a share of the volume they'd have otherwise, so the ChatMix balance still counts.
+Discord's other sounds (the incoming call ring, videos in chat) come from the same place in Windows, so they get
+softer too. Voice chat has its own volume there and isn't touched.
 
 ### Master volume method
 

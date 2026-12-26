@@ -22,7 +22,7 @@ internal enum Bucket
 /// </summary>
 internal sealed class AudioMixer : IDisposable
 {
-    private sealed record TrackedSession(AudioSessionControl Control, string Id, string ProcessName, int ProcessId, bool IsSystemSounds);
+    private sealed record TrackedSession(AudioSessionControl Control, string Id, string ProcessName, int ProcessId, bool IsSystemSounds, bool IsDiscordSounds);
 
     // Session instance identifiers look like "...|\Device\HarddiskVolume3\...\Discord.exe%b{...}|1%b1234".
     private static readonly Regex ExeFromIdentifier = new(@"\\([^\\|%]+?)\.exe%", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -39,6 +39,7 @@ internal sealed class AudioMixer : IDisposable
     private string _deviceSignature = "";
     private long _lastRefresh;
     private AppConfig _config;
+    private bool _softenDiscord; // Discord isn't the app in front, and its sounds should be softer then
 
     public AudioMixer(AppConfig config, int initialBalance)
     {
@@ -47,6 +48,7 @@ internal sealed class AudioMixer : IDisposable
         RebuildDevicesIfChanged(force: true);
         WatchMasterDevice();
         RefreshSessions();
+        _softenDiscord = ShouldSoftenDiscord();
         ApplyAll();
     }
 
@@ -58,6 +60,7 @@ internal sealed class AudioMixer : IDisposable
         _config = config;
         RebuildDevicesIfChanged(force: false);
         RefreshSessions();
+        _softenDiscord = ShouldSoftenDiscord();
         ApplyAll();
     }
 
@@ -78,7 +81,23 @@ internal sealed class AudioMixer : IDisposable
         {
             if (_known.Add(session.Id)) Apply(session);
         }
+        FollowForeground();
     }
+
+    /// <summary>Makes Discord's message sounds softer or puts them back, depending on whether Discord is in front.</summary>
+    public void FollowForeground()
+    {
+        bool soften = ShouldSoftenDiscord();
+        if (soften == _softenDiscord) return;
+        _softenDiscord = soften;
+        foreach (var session in _sessions)
+        {
+            if (session.IsDiscordSounds) Apply(session);
+        }
+    }
+
+    private bool ShouldSoftenDiscord() =>
+        _config.DiscordBackgroundVolume < 100 && !DiscordSounds.IsDiscord(MediaScrub.ForegroundProcessName());
 
     public Bucket Classify(string processName, bool isSystemSounds, int pid)
     {
@@ -277,8 +296,10 @@ internal sealed class AudioMixer : IDisposable
 
     private void Apply(TrackedSession session)
     {
+        bool soften = _softenDiscord && session.IsDiscordSounds;
         float volume = AppLevel(session.ProcessName) * Share(session);
-        if (Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId) != Bucket.None)
+        if (soften) volume *= _config.DiscordBackgroundVolume / 100f;
+        if (soften || Classify(session.ProcessName, session.IsSystemSounds, session.ProcessId) != Bucket.None)
         {
             if (TrySetVolume(session, volume)) _touched.Add(session.Id);
         }
@@ -366,7 +387,8 @@ internal sealed class AudioMixer : IDisposable
                         string id = control.GetSessionInstanceIdentifier;
                         int pid = (int)control.GetProcessID;
                         bool system = control.IsSystemSoundsSession;
-                        list.Add(new TrackedSession(control, id, ResolveName(id, pid, system), pid, system));
+                        string name = ResolveName(id, pid, system);
+                        list.Add(new TrackedSession(control, id, name, pid, system, DiscordSounds.IsSoundProcess(name, pid)));
                     }
                     catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
                     {

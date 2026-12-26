@@ -10,6 +10,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly SynchronizationContext _ui;
     private readonly AppState _state;
     private readonly AudioMixer _mixer;
+    private readonly ForegroundWatcher _foreground;
     private readonly KeyboardHook _hook;
     private readonly HotKeyWindow _hotKey;
     private readonly HudOverlay _hud;
@@ -51,6 +52,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hud = new HudOverlay();
         _mixer = new AudioMixer(_config, _state.Balance);
         _mixer.MasterVolumeChanged += OnMasterVolumeChanged;
+        _foreground = new ForegroundWatcher();
+        _foreground.Changed += OnForegroundChanged;
 
         _hook = new KeyboardHook();
         _hook.ActionRequested += OnDialAction;
@@ -893,6 +896,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.ChordBindings = result.Chords;
                 config.WheelPress = result.WheelPress;
                 config.MasterAfterIdleSeconds = result.IdleSeconds;
+                config.DiscordBackgroundVolume = result.DiscordBackgroundVolume;
                 config.DialShortcutMaxGapMs = result.ShortcutGapMs;
             });
             // A mode just taken out of the switcher shouldn't stay active with no way to cycle back to it.
@@ -1125,6 +1129,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private void OnForegroundChanged()
+    {
+        if (_shutDown) return;
+        try { _mixer.FollowForeground(); }
+        catch (Exception ex) { Log.Write("Adjusting Discord's sounds failed", ex); }
+    }
+
     // ---- System events ------------------------------------------------------------------
 
     private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
@@ -1163,6 +1174,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _devicePage?.BoundDialog?.Close();
         _settingsForm?.Close();
+        _foreground.Dispose();
         _hook.Dispose();   // UnhookWindowsHookEx
         _hotKey.Dispose(); // UnregisterHotKey
 
