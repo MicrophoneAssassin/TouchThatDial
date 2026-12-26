@@ -236,7 +236,7 @@ internal sealed class SettingsForm : Form
         _idle.SelectedIndex = _idleChoices.IndexOf(config.MasterAfterIdleSeconds);
         AddPage("Dial modes", "Choose what pressing the knob does, and where each mode shows up.",
             Row(Caption("Knob press / Mute key"), _wheelPress),
-            Row(Caption("Return to Master Volume when idle"), _idle),
+            Row(Caption("Return to the default mode when idle"), _idle),
             Heading("Show each mode in"),
             modeList,
             Hint("Knob press also covers buttons set to Cycle Dial Mode. Each needs at least one mode. The tray menu always lists every mode."));

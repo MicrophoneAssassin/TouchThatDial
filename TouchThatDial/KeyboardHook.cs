@@ -11,6 +11,9 @@ internal enum DialAction
     Reset,
     MasterUp,
     MasterDown,
+    /// <summary>A turn left to Windows (MasterVolumeMethod PassThrough). The app only checks that Windows acted on it.</summary>
+    MasterPassedUp,
+    MasterPassedDown,
     MicUp,
     MicDown,
     MediaForward,
@@ -545,7 +548,11 @@ internal sealed class KeyboardHook : IDisposable
             {
                 // PassThrough, or Mute in any master mode: let Windows handle it normally.
                 if (MasterMethod == MasterVolumeMethod.PassThrough || vk == VK_VOLUME_MUTE)
+                {
+                    if (keyDown && vk != VK_VOLUME_MUTE)
+                        Raise(vk == VK_VOLUME_UP ? DialAction.MasterPassedUp : DialAction.MasterPassedDown);
                     return CallNextHookEx(_hook, nCode, wParam, lParam);
+                }
 
                 if (keyDown) Raise(vk == VK_VOLUME_UP ? DialAction.MasterUp : DialAction.MasterDown);
                 return (IntPtr)1;

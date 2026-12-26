@@ -442,6 +442,13 @@ internal sealed class AudioMixer : IDisposable
     // ---- Master volume watch ------------------------------------------------------------
 
     private MMDevice? _masterDevice;
+    private long _lastMasterChange;
+
+    /// <summary>When the master volume last changed or was muted, by anything (Environment.TickCount64).</summary>
+    public long LastMasterChange => Interlocked.Read(ref _lastMasterChange);
+
+    /// <summary>False while there is no output device to watch, so <see cref="LastMasterChange"/> says nothing.</summary>
+    public bool WatchingMaster => _masterDevice is not null;
 
     /// <summary>
     /// Raised whenever the default output's master volume changes, however it changed (the dial in
@@ -489,7 +496,11 @@ internal sealed class AudioMixer : IDisposable
         _masterDevice = null;
     }
 
-    private void OnMasterNotification(AudioVolumeNotificationData data) => MasterVolumeChanged?.Invoke();
+    private void OnMasterNotification(AudioVolumeNotificationData data)
+    {
+        Interlocked.Exchange(ref _lastMasterChange, Environment.TickCount64);
+        MasterVolumeChanged?.Invoke();
+    }
 
     public void Dispose()
     {

@@ -279,7 +279,8 @@ public sealed class AppConfig
     public List<DialMode>? PickerModes { get; set; }
 
     /// <summary>
-    /// Go back to Master Volume (and switch Spotify / YouTube off) once the dial has been left alone this many
+    /// Go back to the default mode (ChatMix while Discord is open, else Master Volume) and switch Spotify / YouTube off
+    /// once the dial has been left alone this many
     /// seconds (0-86400). 0 (the default) = stay in whatever mode was chosen. GrooveBox mode never counts as left alone
     /// while Four on the Floor is in front.
     /// </summary>

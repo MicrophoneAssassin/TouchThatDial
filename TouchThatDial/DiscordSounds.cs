@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace TouchThatDial;
@@ -11,6 +12,21 @@ internal static class DiscordSounds
     private static readonly string[] Names = { "Discord", "DiscordPTB", "DiscordCanary" };
 
     public static bool IsDiscord(string processName) => ProcessNames.Contains(Names, processName);
+
+    /// <summary>Whether Discord is running, in a window or just in the tray.</summary>
+    public static bool IsRunning()
+    {
+        bool running = false;
+        foreach (string name in Names)
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                running = true;
+                process.Dispose();
+            }
+        }
+        return running;
+    }
 
     /// <summary>True for the process that plays message sounds. False when in doubt, so voice is never turned down.</summary>
     public static bool IsSoundProcess(string processName, int pid) =>

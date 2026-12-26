@@ -28,6 +28,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
     private readonly System.Windows.Forms.Timer _pickerTimeout = new() { Interval = 5_000 }; // idle picker confirms itself
     private readonly System.Windows.Forms.Timer _outputTimer = new() { Interval = 1_200 }; // switch once the dial rests
+    private readonly System.Windows.Forms.Timer _passedTimer = new() { Interval = 250 }; // time Windows gets to act on the dial
+    private int _passedDetents; // turns left to Windows since the timer started, up minus down
+    private long _passedSince;
+    private bool _passedLogged;
+    private DialMode _defaultMode; // follows Discord, see FollowDiscord
     private IReadOnlyList<OutputDevice>? _outputs; // non-null while a turn is waiting to be applied
     private int _outputIndex;
     private bool _pickerActive;
@@ -56,18 +61,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _foreground.Changed += OnForegroundChanged;
         _foreground.Changed += ClaimMediaKeys;
 
-        _hook = new KeyboardHook();
+        _defaultMode = CurrentDefaultMode();
+        _hook = new KeyboardHook { Mode = _defaultMode };
         _hook.ActionRequested += OnDialAction;
         _hook.ButtonPressed += OnButtonPressed;
         _hook.HoldChanged += OnHoldChanged;
         _hook.SpotifyHoldChanged += OnSpotifyHoldChanged;
         _hook.PickerInput += OnPickerInput;
         _hook.Install();
-        Log.Write($"Started. Keyboard hook installed; elevated: {Environment.IsPrivilegedProcess}");
+        Log.Write($"Started. Keyboard hook installed; elevated: {Environment.IsPrivilegedProcess}; mode: {_defaultMode}");
 
         _learnTimeout.Tick += (_, _) => FinishLearn(null, timedOut: true);
         _pickerTimeout.Tick += (_, _) => FinishPicker();
         _outputTimer.Tick += (_, _) => ApplyOutput(announce: true);
+        _passedTimer.Tick += (_, _) => CheckPassedTurns();
 
         _hotKey = new HotKeyWindow();
         _hotKey.Pressed += ToggleBypass;
@@ -142,7 +149,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pollTimer.Tick += (_, _) =>
         {
             SafePoll();
-            ReturnToMasterIfIdle();
+            FollowDiscord();
+            ReturnToDefaultIfIdle();
         };
         _pollTimer.Start();
         OutputSwitcher.RefreshNames();
@@ -216,6 +224,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             case DialAction.Reset: SetBalance(0); break;
             case DialAction.MasterUp: TurnMaster(step); break;
             case DialAction.MasterDown: TurnMaster(-step); break;
+            case DialAction.MasterPassedUp: PassedTurn(1); break;
+            case DialAction.MasterPassedDown: PassedTurn(-1); break;
             case DialAction.MicUp: TurnMic(step); break;
             case DialAction.MicDown: TurnMic(-step); break;
             case DialAction.MediaForward: TurnScrub(forward: true); break;
@@ -251,6 +261,34 @@ internal sealed class TrayApplicationContext : ApplicationContext
         int level = _mixer.AdjustMaster(delta);
         UpdateIndicators();
         if (level >= 0 && _config.ShowHud) _hud.ShowLevel("MASTER", null, level, MasterAccent);
+    }
+
+    /// <summary>A turn went to Windows. Gives it a moment, then <see cref="CheckPassedTurns"/> looks whether it did anything.</summary>
+    private void PassedTurn(int direction)
+    {
+        if (!_passedTimer.Enabled)
+        {
+            _passedDetents = 0;
+            _passedSince = _hook.LastUsed;
+            _passedTimer.Start();
+        }
+        _passedDetents += direction;
+    }
+
+    /// <summary>
+    /// Changes the master volume here if Windows ignored the volume keys. It hands them to the window in front and the
+    /// desktop shell, and right after signing in neither may be there to act on them.
+    /// </summary>
+    private void CheckPassedTurns()
+    {
+        _passedTimer.Stop();
+        if (_shutDown || _passedDetents == 0 || !_mixer.WatchingMaster || _mixer.LastMasterChange >= _passedSince) return;
+        // Nothing changes at the end of the range either.
+        int level = _mixer.GetMasterLevel();
+        if (level < 0 || (_passedDetents > 0 ? level >= 100 : level <= 0)) return;
+        if (!_passedLogged) Log.Write($"Windows didn't act on the volume keys (in front: '{MediaScrub.ForegroundProcessName()}'); changing the volume directly");
+        _passedLogged = true;
+        TurnMaster(_passedDetents * _config.MasterVolumeStep);
     }
 
     private void TurnMic(int delta)
@@ -574,11 +612,37 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_shutDown && _hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.MoveToFront();
     }
 
+    /// <summary>ChatMix while Discord is open, else Master Volume: with nobody to talk to there is nothing to mix.</summary>
+    private static DialMode CurrentDefaultMode() => DiscordSounds.IsRunning() ? DialMode.ChatMix : DialMode.Master;
+
     /// <summary>
-    /// Puts an abandoned dial back on Master Volume. Silently: nobody is using it, and a HUD would pop up over
+    /// Discord opened or closed: moves the dial to the new default mode, unless it is in a mode someone chose instead.
+    /// Silently, for the same reason as <see cref="ReturnToDefaultIfIdle"/>.
+    /// </summary>
+    private void FollowDiscord()
+    {
+        if (_shutDown) return;
+        DialMode mode;
+        try { mode = CurrentDefaultMode(); }
+        catch (Exception ex) { Log.Write("Looking for Discord failed", ex); return; }
+        if (mode == _defaultMode) return;
+        if (_hook.Mode == _defaultMode)
+        {
+            if (DialBusy || _hook.SpotifyOn) return; // tried again on the next poll
+            SetMode(mode, announce: false);
+        }
+        _defaultMode = mode;
+        Log.Write($"Discord {(mode == DialMode.ChatMix ? "opened" : "closed")}: default mode is now {mode}, dial is in {_hook.Mode}");
+    }
+
+    /// <summary>Something is still waiting on the dial, so its mode shouldn't change by itself.</summary>
+    private bool DialBusy => _pickerActive || _outputs is not null || _hook.HoldingMaster || _hook.IsLearning || _hook.Measuring;
+
+    /// <summary>
+    /// Puts an abandoned dial back on the default mode. Silently: nobody is using it, and a HUD would pop up over
     /// whatever is on screen. The tray icon shows the change.
     /// </summary>
-    private void ReturnToMasterIfIdle()
+    private void ReturnToDefaultIfIdle()
     {
         int seconds = _config.MasterAfterIdleSeconds;
         if (_shutDown || _bypassed || seconds == 0) return;
@@ -586,11 +650,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // window is in front.
         if (_hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.Touch();
         if (Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
-        if (_hook.Mode == DialMode.Master && !_hook.SpotifyOn) return;
-        // Something is still waiting on the dial.
-        if (_pickerActive || _outputs is not null || _hook.HoldingMaster || _hook.IsLearning || _hook.Measuring) return;
-        SetMode(DialMode.Master, announce: false);
-        Log.Write($"Dial idle for {seconds}s: back to Master Volume");
+        if ((_hook.Mode == _defaultMode && !_hook.SpotifyOn) || DialBusy) return;
+        SetMode(_defaultMode, announce: false);
+        Log.Write($"Dial idle for {seconds}s: back to {_defaultMode}");
     }
 
     private void AnnounceMode(DialMode mode, bool holding)
@@ -1206,6 +1268,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _pollTimer.Stop();
         _learnTimeout.Stop();
         _outputTimer.Stop();
+        _passedTimer.Stop();
 
         _devicePage?.BoundDialog?.Close();
         _settingsForm?.Close();
@@ -1229,6 +1292,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _learnTimeout.Dispose();
         _pickerTimeout.Dispose();
         _outputTimer.Dispose();
+        _passedTimer.Dispose();
         _icon?.Dispose();
     }
 

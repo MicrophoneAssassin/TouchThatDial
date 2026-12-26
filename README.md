@@ -74,10 +74,13 @@ changes the volume through its own software, or is its own sound card, may not s
 
 ## Dial modes
 
+The dial starts in **ChatMix** if Discord is open and in **Master Volume** if it isn't, and moves between the two when
+Discord opens or closes. Running in the tray counts as open. If you've switched to any other mode, it stays there.
+
 | Mode              | Turning the dial…                                                         | Tray knob |
 |-------------------|---------------------------------------------------------------------------|-----------|
 | **ChatMix**       | Left moves the balance toward **Game** (Chat gets quieter), right toward **Chat** (Game gets quieter) | Pointer shows the balance, in the Game or Chat color |
-| **Master Volume** | Changes Windows volume, as if the app weren't running (see `MasterVolumeMethod`) | Master color (green in Dark), pointer follows the level |
+| **Master Volume** | Changes Windows volume, as if the app weren't running (see `MasterVolumeMethod`). If Windows doesn't respond, e.g. right after signing in, the app changes it itself | Master color (green in Dark), pointer follows the level |
 | **Mic Volume**    | Changes the default microphone's level                                    | Chat color, pointer follows the level |
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
@@ -192,7 +195,7 @@ from Start.
   Retro LCD, Terminal, Frosted Glass, Walnut), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
-  back to Master Volume after being left idle (never from GrooveBox mode while Four on the Floor is in front);
+  back to its default mode (ChatMix while Discord is open, otherwise Master Volume) after being left idle (never from GrooveBox mode while Four on the Floor is in front);
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - make Discord's message sounds softer while another app is in front (below);
@@ -234,7 +237,7 @@ trailing commas are allowed.
   "PickerModes": null,             // modes the Mode Picker lists (same names); null = all but GrooveBox and Statsquatch
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
-  "MasterAfterIdleSeconds": 0,     // back to Master Volume after the dial is left alone this long; 0 = never
+  "MasterAfterIdleSeconds": 0,     // back to the default mode after the dial is left alone this many seconds; 0 = never
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume
   "MasterVolumeStep": 2,           // used when MasterVolumeMethod = Direct
   "ShowHud": true,
