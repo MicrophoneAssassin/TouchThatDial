@@ -187,6 +187,9 @@ internal sealed class KeyboardHook : IDisposable
 
     public event Action<ButtonAction>? ButtonPressed;
 
+    /// <summary>The knob was pressed, when that switches modes (WheelPress CycleMode).</summary>
+    public event Action? KnobPressed;
+
     /// <summary>Raised when a HoldForMaster button goes down (true) or up (false).</summary>
     public event Action<bool>? HoldChanged;
 
@@ -504,14 +507,13 @@ internal sealed class KeyboardHook : IDisposable
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
                 return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
 
-            // Wheel press (Volume Mute) cycles modes, in every mode, so it can always leave Master Volume. It also
-            // switches Spotify volume off.
+            // Wheel press (Volume Mute) switches modes; the app picks which one. It also switches Spotify volume off.
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
             {
                 if (keyDown)
                 {
                     _spotifyOn = false;
-                    _ui.Post(_ => ButtonPressed?.Invoke(ButtonAction.CycleMode), null);
+                    _ui.Post(_ => KnobPressed?.Invoke(), null);
                 }
                 return (IntPtr)1;
             }

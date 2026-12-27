@@ -22,6 +22,8 @@ The 40% is an example: the further you turn, the quieter the other side gets.
 
 Press the dial for the next mode. Or tap Mode picker, turn, and tap again.
 
+In Media Scrub, pressing the dial switches to Master Volume, and pressing it again goes back.
+
 | Mode          | What the dial changes                    |
 |---------------|------------------------------------------|
 | ChatMix       | Game and voice chat balance              |

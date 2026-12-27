@@ -32,6 +32,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private int _passedDetents; // turns left to Windows since the timer started, up minus down
     private long _passedSince;
     private bool _passedLogged;
+    private bool _scrubPaused; // in Master Volume by a knob press in Media Scrub; the next press goes back
     private DialMode _defaultMode; // follows Discord, see FollowDiscord
     private IReadOnlyList<OutputDevice>? _outputs; // non-null while a turn is waiting to be applied
     private int _outputIndex;
@@ -67,6 +68,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook = new KeyboardHook { Mode = _defaultMode };
         _hook.ActionRequested += OnDialAction;
         _hook.ButtonPressed += OnButtonPressed;
+        _hook.KnobPressed += OnKnobPressed;
         _hook.HoldChanged += OnHoldChanged;
         _hook.SpotifyHoldChanged += OnSpotifyHoldChanged;
         _hook.PickerInput += OnPickerInput;
@@ -598,6 +600,34 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private IReadOnlyList<DialMode> CycleOrder => DialModes.Resolve(_config.CycleModes);
 
+    /// <summary>
+    /// The knob press cycles modes, except in Media Scrub: there it goes to Master Volume and back, to change the volume
+    /// of what is playing.
+    /// </summary>
+    private void OnKnobPressed()
+    {
+        if (_shutDown) return;
+        if (_scrubPaused)
+        {
+            SetMode(DialMode.Media, announce: true);
+        }
+        else if (_hook.Mode == DialMode.Media && ModeButtonAssigned)
+        {
+            SetMode(DialMode.Master, announce: false);
+            _scrubPaused = true;
+            if (_config.ShowHud) _hud.ShowMessage("MASTER VOLUME", "Press the dial again to go back to Media Scrub", MasterAccent);
+        }
+        else
+        {
+            CycleToNextMode();
+        }
+    }
+
+    /// <summary>A button can choose any mode. Without one, the knob press has to keep cycling or it couldn't leave Media Scrub.</summary>
+    private bool ModeButtonAssigned =>
+        _config.ButtonBindings.Select(b => b.Action).Concat(_config.ChordBindings.Select(c => c.Action))
+            .Any(a => a is ButtonAction.ModePicker or ButtonAction.CycleMode or ButtonAction.ToggleMode);
+
     private void CycleToNextMode()
     {
         var order = CycleOrder;
@@ -614,6 +644,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hook.Touch(); // so a mode just chosen gets the full idle time
         _hook.SpotifyOff(); // choosing a mode takes the dial back from Spotify / YouTube
         _hook.Mode = mode;
+        _scrubPaused = false;
         ClaimMediaKeys();
         UpdateIndicators();
         if (announce) AnnounceMode(mode, holding: false);
@@ -625,11 +656,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!_shutDown && _hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.MoveToFront();
     }
 
-    /// <summary>ChatMix while Discord is open, else Master Volume: with nobody to talk to there is nothing to mix.</summary>
-    private static DialMode CurrentDefaultMode() => DiscordSounds.IsRunning() ? DialMode.ChatMix : DialMode.Master;
+    /// <summary>ChatMix while in a Discord voice chat, else Master Volume: with nobody to talk to there is nothing to mix.</summary>
+    private DialMode CurrentDefaultMode() => _mixer.DiscordInVoice() ? DialMode.ChatMix : DialMode.Master;
 
     /// <summary>
-    /// Discord opened or closed: moves the dial to the new default mode, unless it is in a mode someone chose instead.
+    /// Joined or left a Discord voice chat: moves the dial to the new default mode, unless it is in a mode someone chose instead.
     /// Silently, for the same reason as <see cref="ReturnToDefaultIfIdle"/>.
     /// </summary>
     private void FollowDiscord()
@@ -637,16 +668,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_shutDown) return;
         DialMode mode;
         try { mode = CurrentDefaultMode(); }
-        catch (Exception ex) { Log.Write("Looking for Discord failed", ex); return; }
+        catch (Exception ex) { Log.Write("Looking for a Discord voice chat failed", ex); return; }
         if (mode == _defaultMode) return;
-        if (_hook.Mode == _defaultMode)
+        if (_hook.Mode == _defaultMode && !_scrubPaused)
         {
             if (DialBusy || _hook.SpotifyOn) return; // tried again on the next poll
             SetMode(mode, announce: false);
         }
         if (_beforeOutput == _defaultMode) _beforeOutput = mode;
         _defaultMode = mode;
-        Log.Write($"Discord {(mode == DialMode.ChatMix ? "opened" : "closed")}: default mode is now {mode}, dial is in {_hook.Mode}");
+        Log.Write($"Discord voice chat {(mode == DialMode.ChatMix ? "joined" : "left")}: default mode is now {mode}, dial is in {_hook.Mode}");
     }
 
     /// <summary>Something is still waiting on the dial, so its mode shouldn't change by itself.</summary>
@@ -664,7 +695,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // window is in front.
         if (_hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.Touch();
         if (Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
-        if ((_hook.Mode == _defaultMode && !_hook.SpotifyOn) || DialBusy) return;
+        if ((_hook.Mode == _defaultMode && !_hook.SpotifyOn && !_scrubPaused) || DialBusy) return;
         SetMode(_defaultMode, announce: false);
         Log.Write($"Dial idle for {seconds}s: back to {_defaultMode}");
     }

@@ -45,6 +45,7 @@ internal sealed class AudioMixer : IDisposable
     {
         _config = config;
         Balance = ChatMix.Clamp(initialBalance);
+        _enumerator.RegisterEndpointNotificationCallback(_deviceWatcher);
         RebuildDevicesIfChanged(force: true);
         WatchMasterDevice();
         RefreshSessions();
@@ -439,6 +440,85 @@ internal sealed class AudioMixer : IDisposable
         return name;
     }
 
+    // ---- Discord voice chat -------------------------------------------------------------
+
+    private readonly List<MMDevice> _microphones = new();
+    private readonly DeviceWatcher _deviceWatcher = new();
+
+    /// <summary>
+    /// Whether Discord is in a voice chat: it is recording from a microphone, any of them, as it can be set to use
+    /// another one than Windows does. False if Windows can't say, as can happen right after signing in.
+    /// </summary>
+    public bool DiscordInVoice()
+    {
+        ListMicrophonesIfChanged();
+        foreach (var microphone in _microphones)
+        {
+            if (DiscordRecordsFrom(microphone)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Lists them only after a device change: every listing holds on to handles until garbage collection.</summary>
+    private void ListMicrophonesIfChanged()
+    {
+        if (!_deviceWatcher.TakeChanged()) return;
+        foreach (var d in _microphones) d.Dispose();
+        _microphones.Clear();
+        try
+        {
+            _microphones.AddRange(_enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active));
+        }
+        catch (COMException)
+        {
+            _deviceWatcher.MarkChanged(); // the audio service isn't ready; try again on the next poll
+        }
+    }
+
+    private bool DiscordRecordsFrom(MMDevice microphone)
+    {
+        try
+        {
+            var manager = microphone.AudioSessionManager;
+            manager.RefreshSessions();
+            var sessions = manager.Sessions;
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                try
+                {
+                    using var control = sessions[i];
+                    if (control.State != AudioSessionState.AudioSessionStateActive) continue;
+                    using var process = Process.GetProcessById((int)control.GetProcessID);
+                    if (DiscordSounds.IsDiscord(process.ProcessName)) return true;
+                }
+                catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidOperationException)
+                {
+                    // The session or its app closed while we looked.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            _deviceWatcher.MarkChanged(); // this microphone went away; the others still count
+        }
+        return false;
+    }
+
+    /// <summary>Notes that audio devices came, went or changed state. Windows calls it on its own threads.</summary>
+    private sealed class DeviceWatcher : IMMNotificationClient
+    {
+        private int _changed = 1; // nothing has been listed yet
+
+        public bool TakeChanged() => Interlocked.Exchange(ref _changed, 0) == 1;
+        public void MarkChanged() => Interlocked.Exchange(ref _changed, 1);
+
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => MarkChanged();
+        public void OnDeviceAdded(string pwstrDeviceId) => MarkChanged();
+        public void OnDeviceRemoved(string deviceId) => MarkChanged();
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) { }
+        public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
+    }
+
     // ---- Master volume watch ------------------------------------------------------------
 
     private MMDevice? _masterDevice;
@@ -507,6 +587,9 @@ internal sealed class AudioMixer : IDisposable
         UnwatchMasterDevice();
         foreach (var d in _devices) d.Dispose();
         _devices.Clear();
+        _enumerator.UnregisterEndpointNotificationCallback(_deviceWatcher);
+        foreach (var d in _microphones) d.Dispose();
+        _microphones.Clear();
         _enumerator.Dispose();
     }
 }

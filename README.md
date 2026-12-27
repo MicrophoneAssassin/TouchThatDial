@@ -54,7 +54,7 @@ changes the volume through its own software, or is its own sound card, may not s
 | Input                         | Action                                                       |
 |-------------------------------|--------------------------------------------------------------|
 | Turn the dial                 | Whatever the current mode does (see **Dial modes** below)    |
-| Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress`. In GrooveBox mode, with Four on the Floor in front, switch between filter and squelch |
+| Press the knob (Mute)         | Cycle to the next dial mode, unless you left Mute to Windows; see `WheelPress`. In GrooveBox mode, with Four on the Floor in front, switch between filter and squelch. In Media Scrub, switch to Master Volume and back |
 | Dial buttons (once assigned)  | Cycle modes, open the Mode Picker, jump to a mode, hold for master, or pause |
 
 ### Keyboard
@@ -74,8 +74,9 @@ changes the volume through its own software, or is its own sound card, may not s
 
 ## Dial modes
 
-The dial starts in **ChatMix** if Discord is open and in **Master Volume** if it isn't, and moves between the two when
-Discord opens or closes. Running in the tray counts as open. If you've switched to any other mode, it stays there.
+The dial is in **ChatMix** while you're in a Discord voice chat and in **Master Volume** otherwise, and moves between the
+two when you join or leave. It can tell because Discord is using a microphone, so listening in without one doesn't count.
+If you've switched to any other mode, it stays there.
 
 | Mode              | Turning the dial…                                                         | Tray knob |
 |-------------------|---------------------------------------------------------------------------|-----------|
@@ -115,8 +116,12 @@ tick it in **Settings… → Dial modes**.
 - **Anything else**, e.g. Spotify: seeks through the Windows media session (the one the volume
   flyout shows), so it works without focus: 5 s per detent, 10 s when you turn quickly.
 
-By default, pressing the knob cycles to the next mode, so it can get you back to ChatMix (GrooveBox is the exception, above). Which
-modes the knob press and **Cycle Dial Mode** buttons step through, and which ones the Mode Picker lists, is set
+By default, pressing the knob cycles to the next mode, so it can get you back to ChatMix (GrooveBox is the exception, above).
+In **Media Scrub** it goes to Master Volume instead, and the next press goes back to scrubbing, so you can change the
+volume of what you're watching. Use the Mode Picker, a **Cycle Dial Mode** button or the tray menu to pick another mode.
+If neither of those buttons is assigned, the knob press cycles modes there too.
+
+Which modes the knob press and **Cycle Dial Mode** buttons step through, and which ones the Mode Picker lists, is set
 in **Settings… → Dial modes**; **Dial Mode** in the tray menu always lists every mode. To reset the balance to
 center, use **Reset to Center** in the tray menu or assign the **Reset to Center** action to a dial
 button. Set `"WheelPress": "ResetBalance"` to get the old behaviour back: the knob press resets to center
@@ -195,7 +200,7 @@ from Start.
   Retro LCD, Terminal, Frosted Glass, Walnut), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
-  back to its default mode (ChatMix while Discord is open, otherwise Master Volume) after being left idle (never from GrooveBox mode while Four on the Floor is in front);
+  back to its default mode (ChatMix while you're in a Discord voice chat, otherwise Master Volume) after being left idle (never from GrooveBox mode while Four on the Floor is in front);
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - make Discord's message sounds softer while another app is in front (below);
