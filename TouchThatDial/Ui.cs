@@ -548,9 +548,11 @@ internal sealed class ModernSlider : Control
 
         float cy = Height / 2f, thick = Math.Max(4f, Height / 7f), x = ThumbX;
         using (var track = new SolidBrush(p.Border))
-            g.FillPath(track, Ui.RoundRect(new RectangleF(TrackLeft, cy - thick / 2, TrackRight - TrackLeft, thick), thick / 2));
+        using (var path = Ui.RoundRect(new RectangleF(TrackLeft, cy - thick / 2, TrackRight - TrackLeft, thick), thick / 2))
+            g.FillPath(track, path);
         using (var filled = new SolidBrush(Enabled ? p.Accent : p.Disabled))
-            g.FillPath(filled, Ui.RoundRect(new RectangleF(TrackLeft, cy - thick / 2, Math.Max(thick, x - TrackLeft), thick), thick / 2));
+        using (var path = Ui.RoundRect(new RectangleF(TrackLeft, cy - thick / 2, Math.Max(thick, x - TrackLeft), thick), thick / 2))
+            g.FillPath(filled, path);
 
         float r = ThumbRadius * (_drag ? 0.8f : _hover ? 1.05f : 1f);
         using (var ring = new SolidBrush(p.Control))

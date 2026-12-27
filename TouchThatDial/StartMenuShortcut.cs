@@ -53,12 +53,14 @@ internal static class StartMenuShortcut
         Create(LinkPath);
     }
 
-    private static void Create(string linkPath)
+    /// <param name="onlyIfMoved">Leave a shortcut that already points at this exe alone.</param>
+    private static void Create(string linkPath, bool onlyIfMoved = false)
     {
         Type shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("Windows Script Host is not available.");
         dynamic shell = Activator.CreateInstance(shellType)!;
         dynamic link = shell.CreateShortcut(linkPath);
+        if (onlyIfMoved && string.Equals((string)link.TargetPath, ExePath, StringComparison.OrdinalIgnoreCase)) return;
         link.TargetPath = ExePath;
         link.WorkingDirectory = Path.GetDirectoryName(ExePath) ?? "";
         link.Description = "Touch That Dial - ChatMix for any volume knob";
@@ -71,8 +73,8 @@ internal static class StartMenuShortcut
     {
         try
         {
-            if (Exists()) SetEnabled(true);
-            if (DesktopExists()) SetDesktopEnabled(true);
+            if (Exists()) Create(LinkPath, onlyIfMoved: true);
+            if (DesktopExists()) Create(DesktopLinkPath, onlyIfMoved: true);
         }
         catch (Exception ex)
         {

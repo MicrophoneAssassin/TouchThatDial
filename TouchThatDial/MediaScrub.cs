@@ -68,6 +68,8 @@ internal static class MediaScrub
     // ---- Windows media session (GlobalSystemMediaTransportControls) ----
 
     private static GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private static Task? _seek;
+    private static long _seekStarted;
     private static string? _targetSession;   // session we last seeked
     private static TimeSpan _targetPosition;  // where we sent it; the player's reported position lags behind
     private static long _targetTick;
@@ -77,13 +79,18 @@ internal static class MediaScrub
 
     /// <summary>
     /// Seeks a media session that supports it (see PickSession). Returns what it did, or null if no session could seek. Runs on the thread pool and
-    /// waits briefly, so the UI thread never blocks on WinRT.
+    /// waits briefly, so a player that hangs holds up the UI thread once, not on every detent.
     /// </summary>
     private static ScrubResult? SessionSeek(bool forward, bool fast, string proc)
     {
+        // One at a time: they share the target below. A seek that never finishes is given up on after a while.
+        if (_seek is { IsCompleted: false } && Environment.TickCount64 - _seekStarted < 5000)
+            return new ScrubResult("", forward, 0);
         try
         {
             var task = Task.Run(() => SessionSeekAsync(forward, fast, proc));
+            _seek = task;
+            _seekStarted = Environment.TickCount64;
             // A late result may still seek, so don't also fall back to keystrokes on timeout.
             if (task.Wait(1000)) return task.Result;
             Log.Write("Media session seek timed out");
@@ -92,20 +99,21 @@ internal static class MediaScrub
         catch (Exception ex)
         {
             Log.Write("Media session seek failed", ex);
+            _manager = null; // it stops working if Windows' media service restarts; the next seek asks for a new one
             return null;
         }
     }
 
     private static async Task<ScrubResult?> SessionSeekAsync(bool forward, bool fast, string proc)
     {
-        _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        var session = PickSession(_manager, proc);
+        var manager = _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var session = PickSession(manager, proc);
         if (session is null)
         {
             if (Environment.TickCount64 - _lastNoSessionLog > 5000)
             {
                 _lastNoSessionLog = Environment.TickCount64;
-                var all = _manager.GetSessions().Select(s =>
+                var all = manager.GetSessions().Select(s =>
                 {
                     var info = s.GetPlaybackInfo();
                     return $"{s.SourceAppUserModelId} ({info.PlaybackStatus}, seekable {info.Controls.IsPlaybackPositionEnabled})";

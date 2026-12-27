@@ -475,8 +475,20 @@ internal static class ConfigStore
     {
         Directory.CreateDirectory(Folder);
         string? backup = BackUpIfBroken(ConfigPath);
-        File.WriteAllText(ConfigPath, JsonSerializer.Serialize(config, Options));
+        WriteWhole(ConfigPath, JsonSerializer.Serialize(config, Options));
         return backup;
+    }
+
+    /// <summary>Writes a new file and swaps it in, so a crash or power cut halfway can't leave a cut-off one.</summary>
+    private static void WriteWhole(string path, string text)
+    {
+        string temp = path + ".tmp";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
+        {
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            stream.Flush(flushToDisk: true);
+        }
+        File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>Keeps a copy of a config file with a mistake in it, so saving over it doesn't lose what was there.</summary>
@@ -516,7 +528,7 @@ internal static class ConfigStore
         try
         {
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(StatePath, JsonSerializer.Serialize(state, Options));
+            WriteWhole(StatePath, JsonSerializer.Serialize(state, Options));
         }
         catch (Exception ex)
         {

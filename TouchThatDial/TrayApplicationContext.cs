@@ -45,6 +45,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private Icon? _icon;
     private bool _bypassed;
     private bool _shutDown;
+    private int _savedBalance; // what state.json holds
     private double _exactBalance; // balance with the fraction kept, for steps like 100 / 30 detents
     private SettingsForm? _settingsForm;
 
@@ -55,6 +56,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _config = ConfigStore.LoadConfig(out string? configError) ?? DefaultConfig();
         Ui.Start(Ui.ParseMode(_config.AppTheme));
         _state = ConfigStore.LoadState();
+        _savedBalance = _state.Balance;
 
         _hud = new HudOverlay();
         _mixer = new AudioMixer(_config, _state.Balance);
@@ -155,6 +157,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             SafePoll();
             FollowDiscord();
             ReturnToDefaultIfIdle();
+            SaveBalanceIfChanged();
+            _hook.KeepAlive();
         };
         _pollTimer.Start();
         OutputSwitcher.RefreshNames();
@@ -510,6 +514,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _hud.ShowMessage("AUDIO OUTPUT", $"Couldn't switch to {device.Name}", AlertAccent);
             return;
         }
+        _mixer.CheckDevices(); // Windows' own report of the change may come a moment later
         SafePoll(); // give apps on the new device the ChatMix blend right away
         if (_hook.Mode == DialMode.Output)
         {
@@ -659,6 +664,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// <summary>ChatMix while in a Discord voice chat, else Master Volume: with nobody to talk to there is nothing to mix.</summary>
     private DialMode CurrentDefaultMode() => _mixer.DiscordInVoice() ? DialMode.ChatMix : DialMode.Master;
 
+    private bool _voiceChatGone; // the last poll didn't find the Discord voice chat there was before
+
     /// <summary>
     /// Joined or left a Discord voice chat: moves the dial to the new default mode, unless it is in a mode someone chose instead.
     /// Silently, for the same reason as <see cref="ReturnToDefaultIfIdle"/>.
@@ -669,7 +676,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         DialMode mode;
         try { mode = CurrentDefaultMode(); }
         catch (Exception ex) { Log.Write("Looking for a Discord voice chat failed", ex); return; }
-        if (mode == _defaultMode) return;
+        // Discord stops recording for a moment when the microphone changes, so only a second look in a row counts as leaving.
+        bool gone = mode != _defaultMode && mode == DialMode.Master;
+        bool firstLook = gone && !_voiceChatGone;
+        _voiceChatGone = gone;
+        if (mode == _defaultMode || firstLook) return;
         if (_hook.Mode == _defaultMode && !_scrubPaused)
         {
             if (DialBusy || _hook.SpotifyOn) return; // tried again on the next poll
@@ -1221,7 +1232,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _bypassItem.Checked = _bypassed;
         foreach (var (itemMode, item) in _modeItems) item.Checked = _hook.Mode == itemMode;
 
-        var (gameCount, chatCount) = _mixer.BucketCounts();
+        var (gameCount, chatCount) = mode == DialMode.ChatMix ? _mixer.BucketCounts() : default;
         string tip = _bypassed ? $"Touch That Dial — paused\n{balance}" : mode switch
         {
             DialMode.Media => "Touch That Dial — Media Scrub mode",
@@ -1235,19 +1246,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
 
+        int micLevel = mode == DialMode.Mic ? _micLevel : -1;
+        int volumeLevel = mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1;
+        // Everything the icon shows. Handing the taskbar a new one is only worth it when something changed.
+        var look = (mode, _bypassed, _mixer.Balance, micLevel, volumeLevel, HudOverlay.TrayGame, HudOverlay.TrayChat);
+        if (_icon is not null && look == _iconLook) return;
+        _iconLook = look;
+
         var old = _icon;
         _icon = TrayIconRenderer.Create(_mixer.Balance, _bypassed,
             masterMode: mode == DialMode.Master,
-            micLevel: mode == DialMode.Mic ? _micLevel : -1,
+            micLevel: micLevel,
             mediaMode: mode == DialMode.Media,
             appMode: mode == DialMode.App,
-            volumeLevel: mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1,
+            volumeLevel: volumeLevel,
             outputMode: mode == DialMode.Output,
             grooveMode: mode == DialMode.GrooveBox,
             stripMode: mode == DialMode.Statsquatch);
         _tray.Icon = _icon;
         old?.Dispose();
     }
+
+    private (DialMode, bool, int, int, int, Color, Color) _iconLook;
 
     private int _masterRedrawQueued; // 1 while a redraw is posted, so a burst of notifications draws once
 
@@ -1267,6 +1287,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     private void Notify(string text, ToolTipIcon icon) => _tray.ShowBalloonTip(4000, "Touch That Dial", text, icon);
+
+    /// <summary>Saves the balance soon after a change, not only on exit, so it survives a crash. Never while the dial is turning.</summary>
+    private void SaveBalanceIfChanged()
+    {
+        if (_shutDown || _state.Balance == _savedBalance || Environment.TickCount64 - _hook.LastUsed < 2000) return;
+        _savedBalance = _state.Balance; // even if it fails: exiting tries again
+        ConfigStore.SaveState(_state);
+    }
 
     private void SafePoll()
     {
@@ -1304,7 +1332,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             {
                 Log.Write("Re-installing the keyboard hook failed", ex);
             }
+            _mixer.CheckDevices();
             SafePoll();
+            UpdateIndicators(); // re-installing let go of any held button
         }, null);
     }
 
@@ -1325,19 +1355,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _outputTimer.Stop();
         _passedTimer.Stop();
 
-        _devicePage?.BoundDialog?.Close();
-        _settingsForm?.Close();
-        _foreground.Dispose();
-        _hook.Dispose();   // UnhookWindowsHookEx
-        _hotKey.Dispose(); // UnregisterHotKey
-
+        // Each step on its own, so one failing can't leave the apps turned down or the tray icon behind.
         ConfigStore.SaveState(_state);
-        if (_config.RestoreVolumesOnExit)
+        Try("Closing the windows", () =>
         {
-            try { _mixer.RestoreTouched(); }
-            catch (Exception ex) { Log.Write("Restoring volumes failed", ex); }
-        }
-        _mixer.Dispose();
+            _devicePage?.BoundDialog?.Close();
+            _settingsForm?.Close();
+        });
+        Try("Removing the foreground watch", _foreground.Dispose);
+        Try("Removing the keyboard hook", _hook.Dispose);
+        Try("Removing the hotkey", _hotKey.Dispose);
+        if (_config.RestoreVolumesOnExit) Try("Restoring volumes", _mixer.RestoreTouched);
+        Try("Closing the audio devices", _mixer.Dispose);
 
         _tray.Visible = false;
         _tray.Dispose();
@@ -1349,6 +1378,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _outputTimer.Dispose();
         _passedTimer.Dispose();
         _icon?.Dispose();
+    }
+
+    private static void Try(string what, Action step)
+    {
+        try { step(); }
+        catch (Exception ex) { Log.Write($"{what} failed", ex); }
     }
 
     protected override void ExitThreadCore()

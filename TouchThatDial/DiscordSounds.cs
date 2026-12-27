@@ -12,9 +12,9 @@ internal static class DiscordSounds
 
     public static bool IsDiscord(string processName) => ProcessNames.Contains(Names, processName);
 
-    /// <summary>True for the process that plays message sounds. False when in doubt, so voice is never turned down.</summary>
-    public static bool IsSoundProcess(string processName, int pid) =>
-        IsDiscord(processName) && CommandLine(pid).Contains("audio.mojom.AudioService", StringComparison.Ordinal);
+    /// <summary>Whether this Discord process is the one that plays message sounds. False when in doubt, so voice is never turned down.</summary>
+    public static bool IsSoundProcess(int pid) =>
+        CommandLine(pid).Contains("audio.mojom.AudioService", StringComparison.Ordinal);
 
     private static string CommandLine(int pid)
     {

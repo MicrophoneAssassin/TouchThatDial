@@ -67,7 +67,8 @@ internal sealed class KeyboardHook : IDisposable
     private readonly object _gate = new();
     private Thread? _thread;
     private SynchronizationContext? _hookContext;
-    private readonly HashSet<int> _swallowedDown = new(); // keys whose press we took, so we also take the release
+    // Keys whose press we took, so we also take the release: vk → time of the latest press or auto-repeat.
+    private readonly Dictionary<int, uint> _swallowedDown = new();
     private IntPtr _hook;
     private Action<string?, bool>? _learn;
     private int _holdVk = -1;
@@ -152,6 +153,20 @@ internal sealed class KeyboardHook : IDisposable
 
     // Auto-repeat of a held key arrives well inside this; a gap longer than it means a new press (or a lost key-up).
     private const uint RepeatGapMs = 1500;
+
+    /// <summary>
+    /// Notes that a press is kept from other apps. False if it is only the key's auto-repeat. The release doesn't always
+    /// arrive (the dial, the lock screen), so after a pause it counts as a new press; otherwise the button would stay dead.
+    /// </summary>
+    private bool TakePress(int vk, uint time)
+    {
+        bool repeat = IsRepeatOfTaken(vk, time);
+        _swallowedDown[vk] = time;
+        return !repeat;
+    }
+
+    private bool IsRepeatOfTaken(int vk, uint time) =>
+        _swallowedDown.TryGetValue(vk, out uint last) && unchecked(time - last) <= RepeatGapMs;
 
     private void TrackModifier(int vk, bool keyDown, uint time)
     {
@@ -280,14 +295,18 @@ internal sealed class KeyboardHook : IDisposable
     /// Puts this hook ahead of the ones other apps have installed since: Windows calls the newest first, and a player
     /// can take the media keys with a hook of its own. Keeps all state, unlike <see cref="Reinstall"/>.
     /// </summary>
-    public void MoveToFront() => _hookContext?.Send(_ =>
+    public void MoveToFront()
     {
-        if (_hook == IntPtr.Zero) return;
-        IntPtr newest = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
-        if (newest == IntPtr.Zero) return; // keep the one we have
-        UnhookWindowsHookEx(_hook);
-        _hook = newest;
-    }, null);
+        _lastRefresh = Environment.TickCount64;
+        _hookContext?.Send(_ =>
+        {
+            if (_hook == IntPtr.Zero) return;
+            IntPtr newest = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+            if (newest == IntPtr.Zero) return; // keep the one we have
+            UnhookWindowsHookEx(_hook);
+            _hook = newest;
+        }, null);
+    }
 
     /// <summary>Windows can silently drop a slow LL hook (e.g. after sleep); re-installing is cheap.</summary>
     public void Reinstall()
@@ -310,28 +329,47 @@ internal sealed class KeyboardHook : IDisposable
         lock (_gate) _learn = null;
     }
 
-    private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-    {
-        if (nCode < 0) return CallNextHookEx(_hook, nCode, wParam, lParam);
+    private const int RefreshMs = 60_000;
+    private long _lastRefresh = Environment.TickCount64;
 
-        try
-        {
-            lock (_gate) return HandleKey(nCode, wParam, lParam);
-        }
-        catch (Exception ex)
-        {
-            // Nothing on this thread would catch it. Let the key through.
-            _ui.Post(_ => Log.Write("Keyboard hook failed", ex), null);
-            return CallNextHookEx(_hook, nCode, wParam, lParam);
-        }
+    /// <summary>
+    /// Re-installs the hook once a minute. Windows drops one that ever answers too slowly (the PC was overloaded, say)
+    /// without telling the app, which would leave the dial dead until a restart. Call it regularly.
+    /// </summary>
+    public void KeepAlive()
+    {
+        if (Environment.TickCount64 - _lastRefresh >= RefreshMs) MoveToFront();
     }
 
-    private IntPtr HandleKey(int nCode, IntPtr wParam, IntPtr lParam)
+    private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-        int vk = (int)data.vkCode;
-        int msg = wParam.ToInt32();
-        bool keyDown = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
+        if (nCode >= 0)
+        {
+            try
+            {
+                var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                bool keyDown = wParam.ToInt32() is WM_KEYDOWN or WM_SYSKEYDOWN;
+                int vk = (int)data.vkCode;
+                lock (_gate)
+                {
+                    if (HandleKey(data, vk, keyDown)) return (IntPtr)1;
+                    // Other apps see this press, so they must see its release too. A held button still needs its own.
+                    if (keyDown && vk != _holdVk && vk != _pickerHeldVk) _swallowedDown.Remove(vk);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Nothing on this thread would catch it. Let the key through.
+                _ui.Post(_ => Log.Write("Keyboard hook failed", ex), null);
+            }
+        }
+        // Outside the lock: other apps' hooks can be slow, and the UI thread would wait for them too.
+        return CallNextHookEx(_hook, nCode, wParam, lParam);
+    }
+
+    /// <summary>Acts on a key. True = keep it from Windows and other apps.</summary>
+    private bool HandleKey(in KBDLLHOOKSTRUCT data, int vk, bool keyDown)
+    {
         bool injected = (data.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
 
         bool isModifier = KeySpec.IsModifierKey(vk);
@@ -374,7 +412,7 @@ internal sealed class KeyboardHook : IDisposable
                     else Signal(PickerSignal.Stuck);
                 }
             }
-            return (IntPtr)1;
+            return true;
         }
 
         bool candidateButton = !KeySpec.IsModifierKey(vk) && !KeySpec.IsVolumeKey(vk);
@@ -383,10 +421,10 @@ internal sealed class KeyboardHook : IDisposable
         if (_learn is { } learn && keyDown && candidateButton)
         {
             _learn = null;
-            _swallowedDown.Add(vk);
+            TakePress(vk, data.time);
             string? spec = vk == VK_ESCAPE ? null : KeySpec.Format(KeySpec.HeldModifiers(), (Keys)vk);
             _ui.Post(_ => learn(spec, fromDial), null);
-            return (IntPtr)1;
+            return true;
         }
 
         // Settings → Measure: count the dial's detents and let nothing else see them.
@@ -397,7 +435,7 @@ internal sealed class KeyboardHook : IDisposable
                 int signal = vk == VK_VOLUME_UP ? 1 : vk == VK_VOLUME_DOWN ? -1 : 0;
                 _ui.Post(_ => MeasureInput?.Invoke(signal), null);
             }
-            return (IntPtr)1;
+            return true;
         }
 
         // Two-button combos: swallow both buttons; fire when the second one follows the first quickly enough.
@@ -406,10 +444,10 @@ internal sealed class KeyboardHook : IDisposable
         if (candidateButton && keyDown && Chords.Count > 0 && TryMatchChord(vk, fromDial, out int chordIndex, out bool sideA)
             && (CompletesChord(chordIndex, sideA, data.time) || Bindings.Count == 0 || !TryMatchBinding(vk, fromDial, out _)))
         {
-            if (Bypassed) return CallNextHookEx(_hook, nCode, wParam, lParam);
+            if (Bypassed) return false;
             Touch();
 
-            if (_swallowedDown.Add(vk)) // not an auto-repeat
+            if (TakePress(vk, data.time)) // not an auto-repeat
             {
                 if (CompletesChord(chordIndex, sideA, data.time))
                 {
@@ -424,17 +462,17 @@ internal sealed class KeyboardHook : IDisposable
                     _chordTime = data.time;
                 }
             }
-            return (IntPtr)1;
+            return true;
         }
 
         // Dial buttons
         if (candidateButton && keyDown && Bindings.Count > 0 && TryMatchBinding(vk, fromDial, out var binding))
         {
             if (Bypassed && binding.Action != ButtonAction.TogglePause)
-                return CallNextHookEx(_hook, nCode, wParam, lParam);
+                return false;
             Touch();
 
-            bool autoRepeat = !_swallowedDown.Add(vk);
+            bool autoRepeat = !TakePress(vk, data.time);
             if (!autoRepeat)
             {
                 if (binding.Action == ButtonAction.HoldForMaster)
@@ -471,7 +509,7 @@ internal sealed class KeyboardHook : IDisposable
                     _ui.Post(_ => ButtonPressed?.Invoke(action), null);
                 }
             }
-            return (IntPtr)1;
+            return true;
         }
 
         // GrooveBox mode: the media keys (the dial's top buttons) work the groovebox while it's in front. A keyboard's do
@@ -484,8 +522,8 @@ internal sealed class KeyboardHook : IDisposable
         {
             Touch();
             // Every knob press counts, as when it cycles modes: waiting for its release left later presses ignored.
-            if (vk == VK_VOLUME_MUTE || _swallowedDown.Add(vk)) Raise(groove); // not an auto-repeat
-            return (IntPtr)1;
+            if (vk == VK_VOLUME_MUTE || TakePress(vk, data.time)) Raise(groove); // not an auto-repeat
+            return true;
         }
 
         // The dial itself
@@ -496,16 +534,16 @@ internal sealed class KeyboardHook : IDisposable
             {
                 if (keyDown)
                 {
-                    _swallowedDown.Add(vk); // the release must not reach Windows once the picker has closed
+                    TakePress(vk, data.time); // the release must not reach Windows once the picker has closed
                     if (vk == VK_VOLUME_MUTE) ConfirmPicker();
                     else Signal(vk == VK_VOLUME_UP ? PickerSignal.Next : PickerSignal.Previous);
                 }
-                return (IntPtr)1;
+                return true;
             }
 
             // Mute left to Windows, in every mode. (A press that just confirmed the picker may still be auto-repeating.)
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.PassThrough)
-                return _swallowedDown.Contains(vk) ? (IntPtr)1 : CallNextHookEx(_hook, nCode, wParam, lParam);
+                return keyDown && IsRepeatOfTaken(vk, data.time) && !TakePress(vk, data.time);
 
             // Wheel press (Volume Mute) switches modes; the app picks which one. It also switches Spotify volume off.
             if (vk == VK_VOLUME_MUTE && WheelPress == WheelPressAction.CycleMode)
@@ -515,7 +553,7 @@ internal sealed class KeyboardHook : IDisposable
                     _spotifyOn = false;
                     _ui.Post(_ => KnobPressed?.Invoke(), null);
                 }
-                return (IntPtr)1;
+                return true;
             }
 
             // Spotify volume switched on: turning changes Spotify's volume, whatever the mode. A wheel press that
@@ -523,7 +561,7 @@ internal sealed class KeyboardHook : IDisposable
             if (_spotifyOn)
             {
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? DialAction.SpotifyUp : DialAction.SpotifyDown);
-                return (IntPtr)1;
+                return true;
             }
 
             // Modes where turning does one thing. The wheel press (Mute) is swallowed: it has no action of its own here.
@@ -540,7 +578,7 @@ internal sealed class KeyboardHook : IDisposable
             if (turn is (var up, var down))
             {
                 if (keyDown && vk != VK_VOLUME_MUTE) Raise(vk == VK_VOLUME_UP ? up : down);
-                return (IntPtr)1;
+                return true;
             }
 
             bool master = EffectiveMode == DialMode.Master
@@ -553,11 +591,11 @@ internal sealed class KeyboardHook : IDisposable
                 {
                     if (keyDown && vk != VK_VOLUME_MUTE)
                         Raise(vk == VK_VOLUME_UP ? DialAction.MasterPassedUp : DialAction.MasterPassedDown);
-                    return CallNextHookEx(_hook, nCode, wParam, lParam);
+                    return false;
                 }
 
                 if (keyDown) Raise(vk == VK_VOLUME_UP ? DialAction.MasterUp : DialAction.MasterDown);
-                return (IntPtr)1;
+                return true;
             }
 
             if (keyDown)
@@ -571,10 +609,10 @@ internal sealed class KeyboardHook : IDisposable
             }
 
             // Swallow both key-down and key-up so Windows never sees the keystroke.
-            return (IntPtr)1;
+            return true;
         }
 
-        return CallNextHookEx(_hook, nCode, wParam, lParam);
+        return false;
     }
 
     private static DialAction? GrooveButton(int vk) => (Keys)vk switch

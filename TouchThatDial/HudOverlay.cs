@@ -130,7 +130,7 @@ internal sealed class HudOverlay : Form
     private void Render(Action<Graphics, float, Size> draw, int? holdMs = null, int logicalHeight = LogicalHudHeight,
         int logicalWidth = LogicalHudWidth)
     {
-        var screen = Screen.PrimaryScreen!.Bounds;
+        if (Screen.PrimaryScreen is not { Bounds: var screen }) return; // every monitor is off or unplugged
         float scale = GetPrimaryScale(screen);
         var size = new Size((int)Math.Round(logicalWidth * scale), (int)Math.Round(logicalHeight * scale));
 
