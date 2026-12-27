@@ -284,7 +284,7 @@ public sealed class AppConfig
     /// Go back to the default mode (ChatMix while in a Discord voice chat, else Master Volume) and switch Spotify / YouTube off
     /// once the dial has been left alone this many
     /// seconds (0-86400). 0 (the default) = stay in whatever mode was chosen. GrooveBox mode never counts as left alone
-    /// while Four on the Floor is in front.
+    /// while Four on the Floor is in front, and the dial never leaves Media Scrub by itself.
     /// </summary>
     public int MasterAfterIdleSeconds { get; set; }
 

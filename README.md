@@ -200,7 +200,7 @@ from Start.
   Retro LCD, Terminal, Frosted Glass, Walnut), a HUD shape and font, and how see-through the HUD panel is (opacity,
   20-100%, default 90%; text and accents stay solid);
 - choose what pressing the knob does, which modes it and the Mode Picker offer, and whether the dial goes
-  back to its default mode (ChatMix while you're in a Discord voice chat, otherwise Master Volume) after being left idle (never from GrooveBox mode while Four on the Floor is in front);
+  back to its default mode (ChatMix while you're in a Discord voice chat, otherwise Master Volume) after being left idle (never from Media Scrub, or from GrooveBox mode while Four on the Floor is in front);
 - assign buttons, or load the D100H preset;
 - pick the ChatMix Game and Chat colors (these win over the theme's own pair);
 - make Discord's message sounds softer while another app is in front (below);
@@ -242,7 +242,7 @@ trailing commas are allowed.
   "PickerModes": null,             // modes the Mode Picker lists (same names); null = all but GrooveBox and Statsquatch
   "MasterVolumeMethod": "PassThrough", // PassThrough | Direct
   "WheelPress": "CycleMode",       // CycleMode | ResetBalance (old behaviour: reset / mute) | PassThrough (Mute stays with Windows)
-  "MasterAfterIdleSeconds": 0,     // back to the default mode after the dial is left alone this many seconds; 0 = never
+  "MasterAfterIdleSeconds": 0,     // back to the default mode after the dial is left alone this many seconds (not from Media Scrub); 0 = never
   "ShiftForMasterVolume": false,   // true = Shift + turn also controls master volume
   "MasterVolumeStep": 2,           // used when MasterVolumeMethod = Direct
   "ShowHud": true,

@@ -685,7 +685,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     /// <summary>
     /// Puts an abandoned dial back on the default mode. Silently: nobody is using it, and a HUD would pop up over
-    /// whatever is on screen. The tray icon shows the change.
+    /// whatever is on screen. The tray icon shows the change. Media Scrub stays: watching something leaves the dial alone
+    /// for long stretches.
     /// </summary>
     private void ReturnToDefaultIfIdle()
     {
@@ -696,6 +697,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_hook.Mode == DialMode.GrooveBox && GrooveBox.InFront) _hook.Touch();
         if (Environment.TickCount64 - _hook.LastUsed < seconds * 1000L) return;
         if ((_hook.Mode == _defaultMode && !_hook.SpotifyOn && !_scrubPaused) || DialBusy) return;
+        if (_hook.Mode == DialMode.Media || _scrubPaused)
+        {
+            if (!_hook.SpotifyOn) return;
+            _hook.SpotifyOff();
+            UpdateIndicators();
+            Log.Write($"Dial idle for {seconds}s: Spotify / YouTube off, staying in {_hook.Mode}");
+            return;
+        }
         SetMode(_defaultMode, announce: false);
         Log.Write($"Dial idle for {seconds}s: back to {_defaultMode}");
     }
