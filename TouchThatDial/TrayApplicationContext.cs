@@ -35,6 +35,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private DialMode _defaultMode; // follows Discord, see FollowDiscord
     private IReadOnlyList<OutputDevice>? _outputs; // non-null while a turn is waiting to be applied
     private int _outputIndex;
+    private DialMode _beforeOutput; // the mode Audio Output was entered from; picking an output goes back to it
     private bool _pickerActive;
     private bool _pickerStuck; // opened by a tap rather than a hold
     private int _pickerIndex;
@@ -62,6 +63,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _foreground.Changed += ClaimMediaKeys;
 
         _defaultMode = CurrentDefaultMode();
+        _beforeOutput = _defaultMode;
         _hook = new KeyboardHook { Mode = _defaultMode };
         _hook.ActionRequested += OnDialAction;
         _hook.ButtonPressed += OnButtonPressed;
@@ -277,7 +279,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     /// <summary>
     /// Changes the master volume here if Windows ignored the volume keys. It hands them to the window in front and the
-    /// desktop shell, and right after signing in neither may be there to act on them.
+    /// desktop shell, and right after signing in neither may be there to act on them. Some apps also keep the keys for
+    /// themselves. Without the HUD: PassThrough means Windows' own volume display, not this app's.
     /// </summary>
     private void CheckPassedTurns()
     {
@@ -288,7 +291,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (level < 0 || (_passedDetents > 0 ? level >= 100 : level <= 0)) return;
         if (!_passedLogged) Log.Write($"Windows didn't act on the volume keys (in front: '{MediaScrub.ForegroundProcessName()}'); changing the volume directly");
         _passedLogged = true;
-        TurnMaster(_passedDetents * _config.MasterVolumeStep);
+        _mixer.AdjustMaster(_passedDetents * _config.MasterVolumeStep);
+        UpdateIndicators();
     }
 
     private void TurnMic(int delta)
@@ -483,13 +487,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _hud.ShowList(title, outputs.Select(d => d.Name).ToList(), index, top, OutputAccent, holdMs: 5_000);
     }
 
-    /// <summary>Switches Windows to the highlighted output (a no-op if none is waiting).</summary>
+    /// <summary>
+    /// Switches Windows to the highlighted output and puts the dial back in the mode it was in before Audio Output
+    /// (a no-op if none is waiting). If switching fails the dial stays in Audio Output, to try another.
+    /// </summary>
     private void ApplyOutput(bool announce)
     {
         _outputTimer.Stop();
         if (_outputs is null) return;
-        var outputs = _outputs;
-        var device = outputs[_outputIndex];
+        var device = _outputs[_outputIndex];
         _outputs = null;
         OutputSwitcher.RefreshNames(); // picks up renamed devices for next time
         try
@@ -503,8 +509,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
         SafePoll(); // give apps on the new device the ChatMix blend right away
+        if (_hook.Mode == DialMode.Output)
+        {
+            if (_beforeOutput == DialMode.App) _appLevel = -1; // a different app may be in front by now
+            _hook.Mode = _beforeOutput;
+            ClaimMediaKeys();
+        }
         UpdateIndicators();
-        if (announce) ShowOutputList("AUDIO OUTPUT  ·  switched", outputs, _outputIndex);
+        if (announce) _hud.ShowMessage("OUTPUT SWITCHED", $"{device.Name}  ·  dial is back in {DialModes.Name(_hook.Mode)}", OutputAccent);
     }
 
     // ---- Mode picker (hold a ModePicker button and turn the dial) ------------------------
@@ -598,6 +610,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (mode == DialMode.App) _appLevel = -1; // a different app may be in front by now
         ApplyOutput(announce: false); // leaving Audio Output mode keeps the highlighted device
+        if (mode == DialMode.Output && _hook.Mode != DialMode.Output) _beforeOutput = _hook.Mode;
         _hook.Touch(); // so a mode just chosen gets the full idle time
         _hook.SpotifyOff(); // choosing a mode takes the dial back from Spotify / YouTube
         _hook.Mode = mode;
@@ -631,6 +644,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (DialBusy || _hook.SpotifyOn) return; // tried again on the next poll
             SetMode(mode, announce: false);
         }
+        if (_beforeOutput == _defaultMode) _beforeOutput = mode;
         _defaultMode = mode;
         Log.Write($"Discord {(mode == DialMode.ChatMix ? "opened" : "closed")}: default mode is now {mode}, dial is in {_hook.Mode}");
     }
@@ -993,6 +1007,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 config.ChordBindings = result.Chords;
                 config.WheelPress = result.WheelPress;
                 config.MasterAfterIdleSeconds = result.IdleSeconds;
+                config.MasterVolumeMethod = result.MasterMethod;
                 config.DiscordBackgroundVolume = result.DiscordBackgroundVolume;
                 config.DialShortcutMaxGapMs = result.ShortcutGapMs;
             });

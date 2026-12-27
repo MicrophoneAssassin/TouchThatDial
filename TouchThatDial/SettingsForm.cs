@@ -9,7 +9,7 @@ namespace TouchThatDial;
 internal sealed record SettingsResult(Color? GameColor, Color? ChatColor, int DetentsToFull, HudTheme Theme, HudShape Shape,
     List<DialMode>? CycleModes, List<DialMode>? PickerModes, List<ButtonBinding> Buttons, List<ChordBinding> Chords, int Opacity,
     WheelPressAction WheelPress, int ShortcutGapMs, AppThemeMode AppTheme,
-    int IdleSeconds, string HudFont, int DiscordBackgroundVolume);
+    int IdleSeconds, string HudFont, int DiscordBackgroundVolume, MasterVolumeMethod MasterMethod);
 
 /// <summary>
 /// Settings window: a sidebar with one page each for the look of the HUD (theme gallery, shape, font, colors, live preview),
@@ -67,6 +67,7 @@ internal sealed class SettingsForm : Form
     private readonly int _savedGapMs;
     private readonly ComboBox _wheelPress;
     private readonly ComboBox _idle;
+    private readonly ComboBox _masterMethod;
     private readonly List<int> _idleChoices; // seconds, matching _idle's items
 
     private readonly ComboBox _discord;
@@ -234,9 +235,13 @@ internal sealed class SettingsForm : Form
         _idleChoices = new[] { 0, 30, 60, 300, 900, 1800, config.MasterAfterIdleSeconds }.Distinct().Order().ToList();
         foreach (int seconds in _idleChoices) _idle.Items.Add(DescribeIdle(seconds));
         _idle.SelectedIndex = _idleChoices.IndexOf(config.MasterAfterIdleSeconds);
+        _masterMethod = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Anchor = AnchorStyles.Left };
+        foreach (var method in MasterMethods) _masterMethod.Items.Add(DescribeMasterMethod(method));
+        _masterMethod.SelectedIndex = Math.Max(0, Array.IndexOf(MasterMethods, config.MasterVolumeMethod));
         AddPage("Dial modes", "Choose what pressing the knob does, and where each mode shows up.",
             Row(Caption("Knob press / Mute key"), _wheelPress),
             Row(Caption("Return to the default mode when idle"), _idle),
+            Row(Caption("Master Volume display"), _masterMethod),
             Heading("Show each mode in"),
             modeList,
             Hint("Knob press also covers buttons set to Cycle Dial Mode. Each needs at least one mode. The tray menu always lists every mode."));
@@ -446,6 +451,15 @@ internal sealed class SettingsForm : Form
         100 => "Normal volume",
         0 => "Silent",
         _ => $"{percent}% volume",
+    };
+
+    private static readonly MasterVolumeMethod[] MasterMethods = Enum.GetValues<MasterVolumeMethod>();
+
+    private static string DescribeMasterMethod(MasterVolumeMethod method) => method switch
+    {
+        MasterVolumeMethod.PassThrough => "Windows volume display",
+        MasterVolumeMethod.Direct => "This app's HUD, with your theme",
+        _ => method.ToString(),
     };
 
     private static string DescribeIdle(int seconds) => seconds switch
@@ -687,7 +701,7 @@ internal sealed class SettingsForm : Form
         _save(new SettingsResult(_game, _chat, (int)_detents.Value, _theme, _shape, ChosenModes(_modeBoxes, _savedCycle), ChosenModes(_pickerBoxes, _savedPicker), _buttons, _chords, _opacity.Value,
             WheelPresses[Math.Max(0, _wheelPress.SelectedIndex)], ChosenGapMs, (AppThemeMode)Math.Max(0, _appTheme.SelectedIndex),
             _idleChoices[Math.Max(0, _idle.SelectedIndex)], _font,
-            _discordChoices[Math.Max(0, _discord.SelectedIndex)]));
+            _discordChoices[Math.Max(0, _discord.SelectedIndex)], MasterMethods[Math.Max(0, _masterMethod.SelectedIndex)]));
         Close();
     }
 

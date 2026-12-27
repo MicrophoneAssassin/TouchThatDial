@@ -84,7 +84,7 @@ Discord opens or closes. Running in the tray counts as open. If you've switched 
 | **Mic Volume**    | Changes the default microphone's level                                    | Chat color, pointer follows the level |
 | **Media Scrub**   | Seeks back / forward in the current player (below)                        | Game color |
 | **App Volume**    | Changes only the foreground app's volume (its slider in the Windows Volume Mixer). The HUD names the app, or says so if it isn't playing audio | App color (amber in Dark), pointer follows the level |
-| **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment | Two pointers, like a selector switch |
+| **Audio Output**  | Lists your speakers, headphones and other outputs on the HUD, starting at the current one; turning steps through them. Windows switches when you stop turning for a moment, and the dial goes back to the mode it was in before | Two pointers, like a selector switch |
 | **GrooveBox**     | Works the squelch pad in Four on the Floor, a separate groovebox app: right opens the filter, left closes it, 5% per detent. Pressing the knob or the top middle button switches the dial between filter and squelch. Off by default (below) | Blue, a low-pass curve instead of a pointer |
 | **Statsquatch**   | Steps the second panel of the Statsquatch strip, a separate app, through its screens: right for the next, left for the previous. Off by default (below) | App color, three bars instead of a pointer |
 
@@ -263,8 +263,11 @@ softer too. Voice chat has its own volume there and isn't touched.
 ### Master volume method
 
 - **PassThrough** (default): in Master Volume mode the keys go to Windows unchanged, so the normal
-  volume flyout appears.
-- **Direct**: the app changes the default device's master volume and shows it in its own HUD.
+  volume flyout appears. If Windows doesn't act on them, the app changes the volume without showing its HUD.
+- **Direct**: the app changes the default device's master volume and shows it in its own HUD,
+  with your theme.
+
+You can also choose this in **Settings… → Dial modes → Master Volume display**.
 
 Shift + turn no longer controls master volume by default. Set `ShiftForMasterVolume` to `true` to
 turn it back on alongside the buttons.
