@@ -1,0 +1,21 @@
+name: Windows build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build TouchThatDial/TouchThatDial.csproj -c Release
+      - run: dotnet build tools/Banner/Banner.csproj -c Release
