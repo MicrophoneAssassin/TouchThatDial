@@ -26,6 +26,7 @@ internal sealed partial class TrayApplicationContext
             _ => $"Balance: {balance}",
         };
         _bypassItem.Checked = _bypassed;
+        _resetItem.Enabled = !_bypassed;
         foreach (var (itemMode, item) in _modeItems) item.Checked = _hook.Mode == itemMode;
 
         var (gameCount, chatCount) = mode == DialMode.ChatMix ? _mixer.BucketCounts() : default;
