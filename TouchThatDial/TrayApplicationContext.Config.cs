@@ -85,16 +85,24 @@ internal sealed partial class TrayApplicationContext
 
     private void OpenConfig()
     {
-        if (!File.Exists(ConfigStore.ConfigPath))
-            ConfigStore.SaveConfig(_config);
         try
         {
-            Process.Start(new ProcessStartInfo(ConfigStore.ConfigPath) { UseShellExecute = true });
+            if (!File.Exists(ConfigStore.ConfigPath))
+                ConfigStore.SaveConfig(_config);
+            try
+            {
+                Process.Start(new ProcessStartInfo(ConfigStore.ConfigPath) { UseShellExecute = true });
+            }
+            catch (Win32Exception)
+            {
+                // No app associated with .json: fall back to Notepad.
+                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{ConfigStore.ConfigPath}\"") { UseShellExecute = true });
+            }
         }
-        catch (Win32Exception)
+        catch (Exception ex)
         {
-            // No app associated with .json: fall back to Notepad.
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{ConfigStore.ConfigPath}\"") { UseShellExecute = true });
+            Log.Write("Opening config.json failed", ex);
+            Notify($"Could not open config.json: {ex.Message}", ToolTipIcon.Error);
         }
     }
 

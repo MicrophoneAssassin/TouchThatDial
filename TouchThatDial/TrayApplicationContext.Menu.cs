@@ -104,6 +104,14 @@ internal sealed partial class TrayApplicationContext
     {
         string path = Path.Combine(ConfigStore.Folder, "log.txt");
         if (!File.Exists(path)) Log.Write("Log opened");
-        Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+        try
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Opening the log failed", ex);
+            Notify($"Could not open the log: {ex.Message}", ToolTipIcon.Error);
+        }
     }
 }

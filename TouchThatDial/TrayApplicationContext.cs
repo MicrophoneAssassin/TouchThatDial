@@ -16,6 +16,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _resetItem;
     private readonly ToolStripMenuItem _bypassItem;
     private readonly ToolStripMenuItem _gameSourceItem;
     private readonly ToolStripMenuItem _startupItem;
@@ -74,7 +75,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
 
         // ---- Menu ----
         _statusItem = new ToolStripMenuItem { Enabled = false };
-        var resetItem = new ToolStripMenuItem("Reset to Center", null, (_, _) => SetBalance(0));
+        _resetItem = new ToolStripMenuItem("Reset to Center", null, (_, _) => SetBalance(0));
         _bypassItem = new ToolStripMenuItem("Pause / Bypass Hook", null, (_, _) => ToggleBypass());
         var modeItem = new ToolStripMenuItem("Dial Mode");
         foreach (DialMode mode in DialModes.All)
@@ -109,7 +110,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         {
             _statusItem,
             new ToolStripSeparator(),
-            resetItem,
+            _resetItem,
             _bypassItem,
             modeItem,
             _buttonsItem,

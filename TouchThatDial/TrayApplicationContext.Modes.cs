@@ -208,7 +208,7 @@ internal sealed partial class TrayApplicationContext
             default:
                 string how = _config.MasterVolumeMethod == MasterVolumeMethod.Direct ? "this app" : "Windows";
                 string detail = holding
-                    ? "Release the button to go back to ChatMix"
+                    ? $"Release the button to go back to {(_hook.SpotifyOn ? "Spotify / YouTube" : DialModes.Name(_hook.Mode))}"
                     : $"Dial controls master volume ({how}){position}";
                 _hud.ShowMessage("MASTER VOLUME MODE", detail, MasterAccent);
                 break;
@@ -237,7 +237,11 @@ internal sealed partial class TrayApplicationContext
         if (_bypassed)
             _hud.ShowMessage("CHATMIX PAUSED", $"Volume keys control Windows  ·  {hotkey} to resume", AlertAccent);
         else
-            _hud.ShowMessage("CHATMIX ACTIVE", $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}",
-                HudOverlay.Theme.ActiveAccent);
+        {
+            string dial = _hook.SpotifyOn ? "Dial controls Spotify + YouTube"
+                : _hook.Mode == DialMode.ChatMix ? $"Dial controls Game / Chat  ·  {ChatMix.Describe(_mixer.Balance)}"
+                : $"Dial is in {DialModes.Name(_hook.Mode)}";
+            _hud.ShowMessage("CHATMIX ACTIVE", dial, HudOverlay.Theme.ActiveAccent);
+        }
     }
 }
