@@ -46,7 +46,7 @@ internal sealed partial class TrayApplicationContext
         int micLevel = mode == DialMode.Mic ? _micLevel : -1;
         int volumeLevel = mode == DialMode.Master ? _mixer.GetMasterLevel() : mode == DialMode.App ? _appLevel : -1;
         // Everything the icon shows. Handing the taskbar a new one is only worth it when something changed.
-        var look = (mode, _bypassed, _mixer.Balance, micLevel, volumeLevel, HudOverlay.TrayGame, HudOverlay.TrayChat);
+        var look = (mode, _bypassed, _mixer.Balance, micLevel, volumeLevel, HudOverlay.TrayGame, HudOverlay.TrayChat, SystemInformation.SmallIconSize.Width);
         if (_icon is not null && look == _iconLook) return;
         _iconLook = look;
 
@@ -64,7 +64,7 @@ internal sealed partial class TrayApplicationContext
         old?.Dispose();
     }
 
-    private (DialMode, bool, int, int, int, Color, Color) _iconLook;
+    private (DialMode, bool, int, int, int, Color, Color, int) _iconLook;
 
     private int _masterRedrawQueued; // 1 while a redraw is posted, so a burst of notifications draws once
 

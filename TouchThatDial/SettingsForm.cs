@@ -107,7 +107,7 @@ internal sealed class SettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         ClientSize = new Size(WindowWidth, WindowHeight);
-        try { Icon = TrayIconRenderer.Create(0, bypassed: false, masterMode: false); } catch { /* cosmetic */ }
+        try { Icon = TrayIconRenderer.Create(0, bypassed: false, masterMode: false, size: SystemInformation.IconSize.Width); } catch { /* cosmetic */ }
 
         _pageHost = new Panel { Dock = DockStyle.Fill };
         _nav = new TableLayoutPanel
